@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Vinay Vault // CyberOps Knowledge Hub</title>
-<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, stored in Supabase." />
+<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, network maps, stored in Supabase." />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
@@ -19,6 +19,7 @@
   <nav class="nav-links" aria-label="Main navigation">
     <a href="#dashboard">~/dashboard</a>
     <a href="#blog">~/knowledge-base</a>
+    <a href="#maps">~/network-maps</a>
     <a href="#write">~/write</a>
     <a href="#tasks">~/tasks</a>
     <a href="#lab">~/cyber-lab</a>
@@ -37,11 +38,13 @@
     <div class="hero-buttons">
       <a href="#quick-capture" class="btn primary glitch-btn">+ NEW INTEL</a>
       <a href="#blog" class="btn secondary">Browse Knowledge Base</a>
+      <a href="#maps" class="btn secondary">Network Maps</a>
       <a href="#tasks" class="btn secondary">View Tasks</a>
     </div>
     <p class="shortcut-hint">Press <kbd>Ctrl</kbd>+<kbd>K</kbd> anywhere to open the command palette — jump, search, capture, export.</p>
     <div class="hero-stats" id="vaultStats">
       <div class="stat"><strong id="statPosts">0</strong><span>notes in vault</span></div>
+      <div class="stat"><strong id="statMaps">0</strong><span>network maps</span></div>
       <div class="stat"><strong id="statTasks">0</strong><span>open tasks</span></div>
       <div class="stat"><strong id="statDrafts">0</strong><span>drafts (local)</span></div>
       <div class="stat"><strong id="statCats">0</strong><span>categories used</span></div>
@@ -109,7 +112,7 @@
 <!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
 <section class="section" id="blog">
   <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// the vault</span></h2>
-  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to read the full note.</p>
+  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in its own detail view — read it, edit it, add sections, images and reference links. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
 
   <div class="search-row">
     <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
@@ -131,23 +134,86 @@
   <p class="empty-state" id="postsEmpty" hidden>[!] No notes in this category yet. Capture the first one above.</p>
   <p class="empty-state error" id="postsError" hidden>[!] Could not load notes from Supabase. Check your connection and refresh — drafts saved on this device are still available below.</p>
 
-  <!-- Reader view -->
-  <article id="reader" class="reader" hidden>
-    <button class="btn secondary small" id="readerBack">&larr; Back to all notes</button>
-    <p class="reader-meta"><span id="readerCategory"></span> &bull; <span id="readerDate"></span> &bull; <span id="readerTime"></span></p>
-    <h3 id="readerTitle"></h3>
-    <div id="readerBody" class="reader-body"></div>
+  <!-- Note detail view: one note, opened in its own view, deep-linkable via #note-<id> -->
+  <article id="detailView" class="reader detail-view" hidden>
+    <button class="btn secondary small" id="detailBack">&larr; Back to all notes</button>
+    <p class="reader-meta"><span id="detailCategory"></span> &bull; <span id="detailDate"></span> &bull; <span id="detailTime"></span> <span id="detailVersion" class="version-badge"></span></p>
+    <h3 id="detailTitle"></h3>
+    <p id="detailOldBanner" class="old-version-banner" hidden>Viewing an older version of this note (read-only). <button type="button" class="link-btn" id="viewLatestBtn">View latest version &rarr;</button></p>
+    <div id="detailBody" class="reader-body detail-body"></div>
+    <div id="detailRefs" class="detail-refs" hidden>
+      <h4>References</h4>
+      <ul id="detailRefsList"></ul>
+    </div>
     <div class="reader-actions">
-      <button type="button" class="btn secondary small" id="copyMdBtn">⧉ Copy as Markdown</button>
-      <span class="form-status inline" id="readerStatus" aria-live="polite"></span>
+      <button type="button" class="btn primary small" id="detailEditBtn">&#9998; Edit this note</button>
+      <button type="button" class="btn secondary small" id="detailCopyLinkBtn">⧉ Copy link</button>
+      <button type="button" class="btn secondary small" id="detailOpenTabBtn">&#8599; Open in new tab</button>
+      <button type="button" class="btn secondary small" id="detailCopyMdBtn">⧉ Copy as Markdown</button>
+      <span class="form-status inline" id="detailStatus" aria-live="polite"></span>
+    </div>
+    <div id="detailHistory" class="detail-history" hidden>
+      <h4>History — older versions</h4>
+      <p class="hint">Edits never overwrite: every save creates a new version of the note. Older versions are kept here, read-only — click one to view it.</p>
+      <ul id="detailHistoryList"></ul>
     </div>
   </article>
+</section>
+
+<!-- ======================= NETWORK MAPS ======================= -->
+<section class="section maps-section" id="maps">
+  <h2><span class="prompt">&gt;_</span> NETWORK MAPS <span class="section-tag">// topology builder</span></h2>
+  <p class="section-subtitle">Draw your data-center topologies. Add switches, routers, firewalls and servers, drag them into place, and connect them with labelled links. Maps are saved as versioned notes in the Supabase vault (category "Network Maps") — same as your notes, so they live for years. Tap to add and connect on a phone; drag to move on desktop.</p>
+
+  <div class="map-toolbar">
+    <input type="text" id="mapName" placeholder="Map name — e.g. DC-1 core topology" maxlength="200" aria-label="Map name" />
+    <button type="button" id="mapNewBtn" class="btn secondary small">+ New map</button>
+    <button type="button" id="mapSaveBtn" class="btn primary small">[+] Save map</button>
+    <button type="button" id="mapExportJsonBtn" class="btn ghost small">⬇ Export JSON</button>
+    <button type="button" id="mapExportPngBtn" class="btn ghost small">⬇ Export PNG</button>
+  </div>
+
+  <div class="map-tools">
+    <select id="mapDeviceType" aria-label="Device type">
+      <option value="Switch">Switch</option>
+      <option value="Router">Router</option>
+      <option value="Firewall">Firewall</option>
+      <option value="Server">Server</option>
+      <option value="Access Point">Access Point</option>
+      <option value="Cloud">Cloud</option>
+      <option value="Workstation">Workstation</option>
+      <option value="Storage">Storage</option>
+      <option value="Other">Other</option>
+    </select>
+    <button type="button" id="mapAddDeviceBtn" class="btn secondary small">+ Add device</button>
+    <span class="map-mode" role="group" aria-label="Map mode">
+      <button type="button" id="mapModeSelectBtn" class="btn small mode-active" aria-pressed="true">Select / Move</button>
+      <button type="button" id="mapModeConnectBtn" class="btn small" aria-pressed="false">Connect</button>
+    </span>
+    <label class="map-link-label">Link label <input type="text" id="mapLinkLabel" value="1G" maxlength="40" aria-label="Default link label" /></label>
+    <button type="button" id="mapDeleteSelectedBtn" class="btn ghost small danger-btn">Delete selected</button>
+  </div>
+  <p class="map-hint" id="mapHint">Tap a device to select it. Drag it to move it. Switch to Connect and tap two devices to link them.</p>
+
+  <div class="map-canvas-wrap">
+    <svg id="mapCanvas" viewBox="0 0 900 520" width="100%" height="520" role="application" aria-label="Network topology canvas">
+      <g id="mapLinksLayer"></g>
+      <g id="mapNodesLayer"></g>
+    </svg>
+  </div>
+
+  <div id="mapInspector" class="map-inspector" hidden></div>
+  <p class="form-status" id="mapStatus" aria-live="polite"></p>
+
+  <h3 class="subheading">Saved maps <span class="hint" id="mapsCount"></span></h3>
+  <div id="mapsList" class="maps-list"></div>
+  <p class="empty-state" id="mapsEmpty">No maps saved yet — build one above and hit Save map.</p>
 </section>
 
 <!-- ======================= WRITE A POST ======================= -->
 <section class="section write-section" id="write">
   <h2><span class="prompt">&gt;_</span> WRITE A POST <span class="section-tag">// long-form editor</span></h2>
-  <p class="section-subtitle">For longer write-ups. Same vault, same Supabase — <strong>Publish</strong> inserts it into the <code>notes</code> table, <strong>Save Draft</strong> keeps it on this device only. For a fast concept, use NEW INTEL above instead.</p>
+  <p class="section-subtitle">For longer write-ups — and for editing a note you opened in the detail view. Same vault, same Supabase — <strong>Publish</strong> inserts it into the <code>notes</code> table, <strong>Save Draft</strong> keeps it on this device only. For a fast concept, use NEW INTEL above instead. <strong>Editing never overwrites:</strong> saving an edited note creates a new version; the old version stays under History in the detail view.</p>
   <form id="postForm" class="editor">
     <label for="postTitle">Title</label>
     <input type="text" id="postTitle" placeholder="e.g. Palo Alto Panorama: pushing a policy that actually sticks" maxlength="200" required />
@@ -155,9 +221,39 @@
     <select id="postCategory"></select>
     <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
     <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
+
+    <div class="editor-toolbar">
+      <button type="button" id="addSectionBtn" class="btn ghost small">+ Add section</button>
+      <button type="button" id="addImageBtn" class="btn ghost small">&#128444; Add image</button>
+      <button type="button" id="addLinkBtn" class="btn ghost small">&#128279; Add link</button>
+    </div>
+
+    <div id="imagePanel" class="editor-panel" hidden>
+      <p class="panel-title">// ADD IMAGE — paste a URL, or upload from this device</p>
+      <label for="imgUrlInput">Image URL</label>
+      <input type="url" id="imgUrlInput" placeholder="https://example.com/switch-diagram.png" />
+      <button type="button" id="insertImgUrlBtn" class="btn secondary small">Insert image from URL</button>
+      <p class="hint">…or upload a file. It is downscaled in your browser (max 1200px on the longest side, JPEG quality 0.8) and stored inside the note itself — no extra storage service. A single image must stay under ~2&nbsp;MB after downscaling.</p>
+      <input type="file" id="imgFileInput" accept="image/*" />
+      <p class="form-status" id="imgStatus" aria-live="polite"></p>
+      <button type="button" id="closeImgPanelBtn" class="btn ghost small">Close</button>
+    </div>
+
+    <div id="linkPanel" class="editor-panel" hidden>
+      <p class="panel-title">// ADD LINK — a reference URL for later</p>
+      <label for="linkLabelInput">Label</label>
+      <input type="text" id="linkLabelInput" placeholder="e.g. Cisco Catalyst 9300 datasheet" maxlength="200" />
+      <label for="linkUrlInput">URL (must start with http:// or https://)</label>
+      <input type="url" id="linkUrlInput" placeholder="https://…" />
+      <button type="button" id="insertLinkBtn" class="btn secondary small">Insert reference link</button>
+      <p class="form-status" id="linkStatus" aria-live="polite"></p>
+      <button type="button" id="closeLinkPanelBtn" class="btn ghost small">Close</button>
+    </div>
+
     <div class="editor-actions">
       <button type="button" id="saveDraftBtn" class="btn secondary">Save Draft</button>
       <button type="submit" id="publishBtn" class="btn primary">Publish to Vault</button>
+      <button type="button" id="cancelEditBtn" class="btn ghost" hidden>Cancel edit</button>
       <button type="button" id="clearEditorBtn" class="btn ghost">Clear</button>
     </div>
     <p class="form-status" id="postStatus" aria-live="polite"></p>
@@ -265,7 +361,7 @@
 <!-- ======================= QUICK PRIVATE NOTE ======================= -->
 <section class="note-section">
   <h2><span class="prompt">&gt;_</span> QUICK PRIVATE NOTE <span class="section-tag">// supabase / general</span></h2>
-  <p class="section-subtitle">Saved straight to Supabase as a General note, same as before.</p>
+  <p class="section-subtitle">Saved straight to Supabase as a General note, same as before. Repeated saves with this title become new versions of the same note — see History in the detail view.</p>
   <textarea id="noteInput" placeholder="Write today's learning or security note..."></textarea>
   <button onclick="saveNote()">Save Note</button>
   <ul id="notesList"></ul>
@@ -273,8 +369,17 @@
 
 <footer>
   <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
-  <p class="footer-note">Private site — protected by Cloudflare Access. Notes are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
+  <p class="footer-note">Private site — protected by Cloudflare Access. Notes and maps are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
 </footer>
+
+<!-- ======================= IMAGE LIGHTBOX ======================= -->
+<div class="lightbox-overlay" id="imgLightbox" hidden>
+  <figure class="lightbox-figure">
+    <img id="lightboxImg" src="" alt="" />
+    <figcaption id="lightboxCaption"></figcaption>
+    <button type="button" class="btn secondary small" id="lightboxClose">✕ Close</button>
+  </figure>
+</div>
 
 <!-- ======================= COMMAND PALETTE ======================= -->
 <div class="palette-overlay" id="paletteOverlay" hidden>

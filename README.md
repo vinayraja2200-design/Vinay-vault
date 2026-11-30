@@ -15,12 +15,20 @@ disabled under `prefers-reduced-motion`), a typing/glitch hero title, `>_`
 terminal prompts and a blinking cursor. Readable on mobile — no horizontal
 overflow, fluid type, stacked layouts under 900px.
 
+**Important CSS rule — do not remove:** `style.css` starts with
+`[hidden] { display: none !important; }`. Author `display` rules (e.g.
+`.palette-overlay { display: flex }`) override the browser's built-in
+`[hidden]` styling; without this rule the command palette was permanently
+stuck open covering the whole site (bug found 2026-11-30, fixed the same
+day). Every overlay on the site (palette, lightbox, detail view, panels)
+relies on this rule.
+
 ## Quick capture — the point of the site
 
 **NEW INTEL** sits right on the dashboard, front and centre: title + category
 (all 12 tabs) + a big concept text box. One button — **[+] SAVE TO VAULT** —
 inserts the note straight into the Supabase `notes` table
-(`title`, `content`, `category`, `created_at`), shows a visible
+(`id`, `title`, `content`, `category`, `created_at`), shows a visible
 `[+] SAVED TO VAULT` (or an error, with your text kept in the box), and the
 note appears in the Knowledge Base under its category immediately, with no
 reload. That is how a firewall concept learned at 2pm is still in the vault,
@@ -28,33 +36,162 @@ visible and accessible, years later — it lives in the database, not in one
 browser. **Save as Draft** keeps it in this browser's localStorage instead.
 
 The same Supabase insert is used by **Write a Post → Publish to Vault**
-(long-form editor) and by **Quick Private Note** (General note, as before).
+(long-form editor), by **Quick Private Note** (General note, as before), and
+by **Network Maps → Save map** (see below).
 
-## What's in it
+## Note detail view — open a note in its own tab
+
+Clicking any note card (or a note in the command palette) opens a **detail
+view for that one note**: title, category, date, reading time, a version
+badge, the fully rendered body (collapsible sections, images, links), a
+References list, action buttons, and a History of older versions.
+
+**Deep links:** opening a note sets the URL hash to `#note-<id>` (e.g.
+`https://vinaybandaru.com/#note-5`). The site reads that hash on load and
+opens the note straight away — so a note can be opened in a real separate
+browser tab, bookmarked, and linked to. The detail view has **Copy link**
+(copies the `#note-<id>` URL) and **Open in new tab** buttons, and the
+**Back** button (and the browser Back button) returns to the note list.
+Works for the existing notes (ids 2, 3, 5) as well as new ones.
+
+## Editing — versions, not overwrites (read this first)
+
+**The publishable key can INSERT and READ the `notes` table, but it cannot
+update or delete rows** (Supabase RLS: no update/delete permission for the
+anon key — proven 2026-11-30: DELETE returns HTTP 200 with 0 rows affected,
+and UPDATE behaves the same way). So the site **never** calls `.update()` or
+`.delete()` on `notes` — any code that did would silently do nothing.
+
+Instead, editing works by **versions**:
+
+- A "note" the user sees is really a **group of rows sharing the same
+  (title, category)**. The list and the detail view always show only the
+  **newest** row of each group.
+- **Save changes** in the detail view (the same Write a Post editor — title,
+  category, body — pre-filled with the note) INSERTS a brand-new row with
+  the same title + category and the edited content. Titles stay clean;
+  versions are distinguished by `id` / `created_at` only.
+- The detail view shows a version badge (`v3 — latest`) and a **History**
+  section listing older versions with dates and excerpts. Clicking one views
+  it read-only, with a banner and a "View latest version" button. Older
+  versions cannot be edited.
+- If the title or category is changed while editing, the save lands as a
+  **new note** under the new title/category (a fork); the old versions stay
+  under the old title. So: **two genuinely different notes must have
+  different titles (or categories), or they will be treated as versions of
+  each other.**
+- Repeated **Quick Private Note** saves (same title, General) likewise
+  become versions of one note — the list shows the latest, the rest are in
+  History.
+
+The code that enforces this lives in `script.js`: `groupKey()`,
+`latestOf()` / `latestNotes()`, `versionsOf()`, and `insertNote()` (insert
+with `.select()` so the new row's id is returned). There is deliberately
+no delete button for notes in the UI; delete rows from the Supabase
+dashboard Table Editor instead.
+
+## Sub-parts — sections inside a note
+
+- In the editor, **+ Add section** appends a `## New section` block to the
+  body. Rename the heading and fill it in; add as many as you like — a long
+  note (e.g. about switches, one switch today, another tomorrow) grows
+  section by section.
+- In the detail view, every `##` heading renders as a **collapsible
+  sub-part** (`<details open>` — click the heading to fold it closed or
+  open it again). `#` headings stay plain headings. `-` lines are bullets,
+  blank lines are new paragraphs, all HTML-escaped.
+
+## Images
+
+- In the editor, **Add image** offers two ways:
+  1. **Paste an image URL** — must start with `http://` or `https://`;
+     inserted as `![image](url)`.
+  2. **Upload a file from the device** — downscaled in the browser (max
+     1200px on the longest side, JPEG quality 0.8) and stored **inline in
+     the note body as a Markdown data URL**. No new storage service.
+     A single image must stay under ~2 MB after downscaling; anything
+     bigger is rejected with a clear error. (JPEG has no transparency, so
+     transparent PNGs get a white background.)
+- Images render in the detail view (and in list excerpts as text only),
+  and **tapping/clicking an image opens it larger in a lightbox** (click
+  anywhere, or Esc, to close). Invalid image URLs are rendered as plain
+  text, never as broken images.
+
+## Reference links / URLs
+
+- In the editor, **Add link** asks for a label and a URL and appends
+  `- [label](url)` to a **References** section of the note (a `## References`
+  heading is created if there isn't one yet).
+- URLs are validated: they must start with `http://` or `https://`, and an
+  error is shown otherwise. Inline `[label](url)` links and bare `http(s)`
+  URLs in note text are also rendered as clickable links that open in a
+  new browser tab (`target="_blank"`, `rel="noopener noreferrer"`).
+- The detail view also collects every reference link in the note into a
+  **References** list at the bottom, with the label and the full URL.
+
+## Network Maps — topology builder
+
+A brand-new top-level section, **~/network-maps** in the nav, with its own
+stat on the dashboard ("network maps").
+
+- **Canvas:** an SVG topology canvas (900×520 viewBox). **Add device**
+  offers Switch, Router, Firewall, Server, Access Point, Cloud,
+  Workstation, Storage, Other — each node shows a two-letter code
+  (SW / RT / FW / SV / AP / CL / WS / ST / ??) in its type colour and an
+  editable name. Nodes are added near the centre and can be **dragged** to
+  reposition (mouse and touch, via pointer events).
+- **Connect mode:** switch to Connect, tap two devices, and a labelled
+  link is drawn between them (label from the "Link label" box, default
+  `1G`; e.g. `10G`, `Trunk`, `192.168.1.0/24`). Tapping two already-linked
+  devices shows an error instead of duplicating the link.
+- **Select / edit / delete:** tap a device or a link to select it. The
+  inspector panel below the canvas lets you rename a device (updates as
+  you type), edit a link's label, or delete the selected device (its links
+  go too) or link. **Delete selected** also works from the toolbar.
+- **Saving:** **Save map** stores the map as a Supabase note with category
+  `"Network Maps"` whose content is the map JSON:
+  `{"__vinayVaultMap": true, "name": ..., "nodes": [{id, type, x, y, name}],
+  "links": [{id, from, to, label}]}` — using the same proven insert path
+  as notes. Saving an edited map inserts a **new version** (same version
+  rule as notes; maps do not appear in the Knowledge Base grid, and the
+  map list shows only the newest version of each map name).
+- **Saved maps:** listed below the canvas with device/link counts, date
+  and version count; **Open / Edit** loads a map back into the builder,
+  **Export JSON** downloads that map's JSON.
+- **Export:** the toolbar exports the map on screen as **JSON** and as
+  **PNG** (SVG serialised and rasterised to 1800×1040 in the browser; node
+  colours are set as SVG presentation attributes so the PNG keeps them.
+  If PNG rasterisation fails in a browser, it shows an error and JSON
+  export still works.)
+- **Mobile:** tap-to-add and tap-two-nodes-to-connect are the primary
+  interactions; drag is a bonus. The canvas is 420px tall on small
+  screens and the toolbar wraps.
+- **Finding maps:** the command palette (`Ctrl+K`) searches maps by name
+  (tag `map`) and has "Go to Network Maps" / "New Network Map" commands.
+
+## What's in it (everything else, unchanged)
 
 - **Dashboard** — hero with typing title + matrix rain, live-status terminal
-  card, vault stats (total notes, open tasks, drafts, categories used),
-  per-category breakdown pills (click one to filter the Knowledge Base), and
-  a terminal **activity log** line showing the last action with a timestamp.
-- **Knowledge Base** — posts stored in Supabase (table `notes`). Tabs
-  segregate posts by category: Networking, Cybersecurity, SOC Investigations,
+  card, vault stats (total notes, network maps, open tasks, drafts,
+  categories used), per-category breakdown pills (click one to filter the
+  Knowledge Base), and a terminal **activity log** line showing the last
+  action with a timestamp.
+- **Knowledge Base** — notes stored in Supabase (table `notes`). Tabs
+  segregate notes by category: Networking, Cybersecurity, SOC Investigations,
   SIEM Use Cases, Firewall Configurations, Threat Hunting, Cloud Security,
   Automation Scripts, Palo Alto, NAC & Zero Trust, SD-WAN, General — plus an
-  All tab, a 12-tile category grid, and search. Click a post card to read the
-  full body in the reader view (`#`/`##` headings, `-` bullets, HTML-escaped).
-  Reader action: **Copy as Markdown**. (There is deliberately no delete
-  button in the UI: the Supabase publishable key can insert and read, but
-  not delete — deletes return 200 with 0 rows affected. Delete rows from
-  the Supabase dashboard Table Editor instead.)
+  All tab, a 12-tile category grid, and search. Cards show a `vN` marker
+  when a note has more than one version. Maps are never listed here.
 - **Command palette** — press `Ctrl+K` / `Cmd+K` anywhere (or the ⌘K button)
-  to jump to any section, start a new capture/task/draft, export the vault,
-  or search notes by title/content. ↑↓ + Enter, Esc closes.
+  to jump to any section (including Network Maps), start a new capture /
+  task / draft / map, export the vault, or search notes and maps by title.
+  ↑↓ + Enter, Esc closes.
 - **Export** — download all notes as JSON or Markdown from the Knowledge
-  Base toolbar (works from the locally loaded list).
-- **Write a Post** — title, category, body (plain text; blank lines = new
-  paragraphs, `#` lines = headings, `-` lines = bullets). **Save Draft**
-  keeps it in this browser's localStorage; **Publish to Vault** inserts it
-  into Supabase.
+  Base toolbar (latest versions only; map rows are included in the JSON
+  export and summarised in the Markdown export).
+- **Write a Post** — the shared editor for new notes and edits (see above).
+  **Save Draft** keeps it in this browser's localStorage; **Publish to
+  Vault** inserts it into Supabase.
 - **Tasks & Next Tasks** — add a task (title, notes, category, priority,
   optional due date), move it To do → In progress → Done, next-up highlight
   (highest-priority open task), overdue flagging, search/filter, check off,
@@ -63,13 +200,15 @@ The same Supabase insert is used by **Write a Post → Publish to Vault**
 - **Cyber Lab** — lab repository / terminal view. **Portfolio** — projects,
   implementations, deployments, certifications, CCNP/CEH.
 - **Quick Private Note** — saves straight to Supabase as a General note,
-  exactly as the original site did.
+  exactly as the original site did (repeated saves become versions — see
+  above).
 
-No posts or tasks are pre-filled. On first load the only published posts are
-whatever is already in the Supabase `notes` table — as of 2026-11-30 that is
-Vinay's "Quick Private Note" (2026-06-10, General) and a "WLC" note
-(Networking, added 2026-11-30), plus the leftover "[TEST] delete me" test
-note (id 4) that cannot be deleted via the API — see the limitation below.
+No posts, tasks, notes, or maps are pre-filled. On first load the only
+published notes are whatever is already in the Supabase `notes` table —
+as of 2026-11-30 that is Vinay's "Quick Private Note" (id 2, General,
+2026-06-10), "WLC" (id 3, Networking, 2026-11-30) and "Firewall" (id 5,
+Networking, 2026-11-30). (The "[TEST] delete me" test note, id 4, was
+removed from the Supabase dashboard Table Editor on 2026-11-30.)
 
 ## Deployment (Cloudflare Pages)
 
@@ -84,6 +223,7 @@ site stays private to Vinay only.
 cd vinay-vault
 python3 -m http.server 8000
 # open http://localhost:8000
+# deep link test: http://localhost:8000/#note-5
 ```
 
 ## Notes / limitations
@@ -92,14 +232,26 @@ python3 -m http.server 8000
   Supabase is unreachable the page still loads, shows an error note, and
   drafts/tasks keep working locally. Quick capture never silently drops text:
   on a failed save the text stays in the box and the error is shown.
-- Supabase write was verified 2026-11-30: insert of a test note worked and
-  it read back immediately — **but delete does NOT work with the publishable
-  key** (REST DELETE by title and by id both return HTTP 200 with 0 rows
-  affected, `Content-Range: */*`; the row stays). So the test note
-  "[TEST] delete me" (id 4) is still in the `notes` table and must be
-  removed from the Supabase dashboard Table Editor (or with a service-role
-  key) — do not deploy and assume it is gone. This also means the site has
-  no delete button for notes, by design.
+- **No update/delete via the site, by design** (see "Editing — versions"
+  above). Supabase write was verified 2026-11-30: insert works and reads
+  back immediately — but delete does NOT work with the publishable key
+  (REST DELETE by title and by id both return HTTP 200 with 0 rows
+  affected, `Content-Range: */*`; the row stays). Delete rows from the
+  Supabase dashboard Table Editor (or with a service-role key).
+- The version system groups by (title, category): give genuinely different
+  notes different titles, or they merge into one note's history.
+- Uploaded images live inside the note body as data URLs, so a note with
+  several large images is a large database row — the ~2 MB per-image cap
+  keeps this in check, but prefer image URLs for big diagrams.
+- PNG map export depends on the browser rasterising an SVG image; if it
+  fails, JSON export is the fallback. Map node colours are inline SVG
+  attributes so the PNG keeps them.
 - Tasks and drafts never leave the browser they were created in.
 - The Supabase URL and publishable key are the ones already in the original
   repo's `script.js` — reused unchanged.
+- **Not browser-tested:** this build was verified with `node --check`,
+  an HTML tag-balance check, and local-server curl checks only. The detail
+  view hash routing, collapsible sections, lightbox, and map drag/connect
+  interactions were checked statically, not in a real browser — verify
+  them by hand after deploying (open a note, edit it, check History,
+  build a small map, save it, reload).

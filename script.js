@@ -1,10 +1,26 @@
 /* Vinay Vault — HACKER EDITION script.
-   Posts publish to Supabase table "notes" (title, content, category, created_at).
+   Posts publish to Supabase table "notes" (id, title, content, category, created_at).
    Quick Capture + Publish both insert into that same table, so notes persist
    in the database for years and appear in the Knowledge Base immediately.
    Drafts and tasks live in localStorage on this device only — no tasks table
    exists in Supabase.
-   Supabase URL + publishable key are reused exactly as in the original repo's script.js. */
+   Supabase URL + publishable key are reused exactly as in the original repo's script.js.
+   ---------------------------------------------------------------------------
+   VERSIONS, NOT OVERWRITES — READ THIS BEFORE TOUCHING THE EDIT CODE:
+   The publishable key can INSERT and READ the notes table, but it CANNOT
+   update or delete rows (Supabase RLS: no update/delete permission for the
+   anon key — proven 2026-11-30: DELETE returns HTTP 200 with 0 rows
+   affected). So the site NEVER calls .update() or .delete() on notes.
+   Editing a note INSERTS a brand-new row with the same title + category and
+   the edited content. A "note" the user sees is really a GROUP of rows
+   sharing (title, category); the list and detail view always show only the
+   NEWEST row of each group, and older rows are listed under History in the
+   detail view (read-only). Titles stay clean — versions are distinguished
+   by id / created_at only. Consequence: two genuinely different notes must
+   have different titles (or categories), or they will be treated as
+   versions of each other. Network maps use the same rule (category
+   "Network Maps", content = map JSON).
+   --------------------------------------------------------------------------- */
 "use strict";
 
 const SUPABASE_URL = "https://empqhpzwsgbreosuzcln.supabase.co";
@@ -19,15 +35,18 @@ const CATEGORIES = [
   "Firewall Configurations", "Threat Hunting", "Cloud Security",
   "Automation Scripts", "Palo Alto", "NAC & Zero Trust", "SD-WAN", "General"
 ];
+const MAP_CATEGORY = "Network Maps";
 
 const DRAFTS_KEY = "vv_drafts";
 const TASKS_KEY = "vv_tasks";
 
-let allPosts = [];      // published posts from Supabase
+let allPosts = [];      // every row from Supabase (all versions, notes + maps)
 let activeCategory = "All";
 let postQuery = "";
 let tasks = loadTasks();
-let currentReaderId = null;
+let currentDetailId = null;   // id of the row currently open in the detail view
+let currentDetailRow = null;  // that row
+let hashRouted = false;       // deep-link hash handled once, after first sync
 
 /* ---------------- helpers ---------------- */
 function $(id) { return document.getElementById(id); }
@@ -53,26 +72,6 @@ function excerpt(text, n) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n).trim() + "…" : t;
 }
-function renderBody(text) {
-  const lines = String(text || "").split("\n");
-  let html = "", inList = false;
-  const closeList = () => { if (inList) { html += "</ul>"; inList = false; } };
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) { closeList(); continue; }
-    if (line.startsWith("## ")) { closeList(); html += "<h4>" + esc(line.slice(3)) + "</h4>"; }
-    else if (line.startsWith("# ")) { closeList(); html += "<h4>" + esc(line.slice(2)) + "</h4>"; }
-    else if (line.startsWith("- ") || line.startsWith("* ")) {
-      if (!inList) { html += "<ul>"; inList = true; }
-      html += "<li>" + esc(line.slice(2)) + "</li>";
-    } else {
-      closeList();
-      html += "<p>" + esc(line) + "</p>";
-    }
-  }
-  closeList();
-  return html || "<p>(Empty post)</p>";
-}
 /* Terminal-style activity log — last action, always visible on the dashboard. */
 function logActivity(msg) {
   const el = $("activityLog");
@@ -80,7 +79,98 @@ function logActivity(msg) {
   el.textContent = "$ [" + fmtTime(new Date().toISOString()) + "] " + msg;
 }
 
-/* ---------------- posts (Supabase) ---------------- */
+/* ---------------- inline Markdown: images, links, bare URLs ----------------
+   Text is HTML-escaped first, then Markdown tokens are turned into real
+   elements. Links are only honoured for http:// and https:// — anything
+   else is rendered as plain text, never as a clickable link. Images are
+   honoured for http(s):// and data:image/ (uploaded images are data URLs). */
+function renderInline(text) {
+  const re = /!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<)]+)/g;
+  let html = "", last = 0, m;
+  while ((m = re.exec(String(text || ""))) !== null) {
+    html += esc(text.slice(last, m.index));
+    if (m[1] !== undefined) { // Markdown image ![alt](src)
+      const src = m[2];
+      if (/^(https?:\/\/|data:image\/)/i.test(src)) {
+        html += '<img class="note-img-inline" src="' + esc(src) + '" alt="' + esc(m[1]) + '" loading="lazy" />';
+      } else { html += esc(m[0]); }
+    } else if (m[3] !== undefined) { // Markdown link [label](url)
+      const url = m[4];
+      if (/^https?:\/\//i.test(url)) {
+        html += '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(m[3]) + "</a>";
+      } else { html += esc(m[0]); }
+    } else { // bare http(s) URL
+      html += '<a href="' + esc(m[5]) + '" target="_blank" rel="noopener noreferrer">' + esc(m[5]) + "</a>";
+    }
+    last = m.index + m[0].length;
+  }
+  html += esc(String(text || "").slice(last));
+  return html;
+}
+
+/* ---------------- block Markdown: ## sections become collapsible sub-parts,
+   # stays a plain heading, - bullets become lists, a line that is only an
+   image becomes a figure (tap to view larger). ---------------- */
+function renderBody(text) {
+  const lines = String(text || "").split("\n");
+  const blocks = [];
+  let list = null;
+  const flushList = () => { if (list) { blocks.push({ type: "ul", items: list }); list = null; } };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { flushList(); continue; }
+    if (line.startsWith("## ")) { flushList(); blocks.push({ type: "h2", text: line.slice(3).trim() }); }
+    else if (line.startsWith("# ")) { flushList(); blocks.push({ type: "h1", text: line.slice(2).trim() }); }
+    else if (/^!\[([^\]]*)\]\(([^)\s]+)\)$/.test(line)) {
+      flushList();
+      const m = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+      blocks.push({ type: "img", alt: m[1], src: m[2] });
+    }
+    else if (line.startsWith("- ") || line.startsWith("* ")) {
+      if (!list) list = [];
+      list.push(line.slice(2));
+    } else { flushList(); blocks.push({ type: "p", text: line }); }
+  }
+  flushList();
+  let html = "", inSection = false;
+  const closeSection = () => { if (inSection) { html += "</details>"; inSection = false; } };
+  for (const b of blocks) {
+    if (b.type === "h2") {
+      closeSection();
+      html += '<details class="note-section" open><summary>' + esc(b.text) + "</summary>";
+      inSection = true;
+    } else if (b.type === "h1") {
+      closeSection();
+      html += "<h4>" + esc(b.text) + "</h4>";
+    } else if (b.type === "p") {
+      html += "<p>" + renderInline(b.text) + "</p>";
+    } else if (b.type === "ul") {
+      html += "<ul>" + b.items.map(it => "<li>" + renderInline(it) + "</li>").join("") + "</ul>";
+    } else if (b.type === "img") {
+      if (/^(https?:\/\/|data:image\/)/i.test(b.src)) {
+        html += '<figure class="note-figure"><img class="note-img" src="' + esc(b.src) + '" alt="' + esc(b.alt) + '" loading="lazy" />' +
+          (b.alt ? "<figcaption>" + esc(b.alt) + " — tap to view larger</figcaption>" : "") + "</figure>";
+      } else {
+        html += "<p>" + esc(b.alt || "(image)") + "</p>";
+      }
+    }
+  }
+  closeSection();
+  return html || "<p>(Empty note)</p>";
+}
+
+/* All Markdown reference links in a note's content, de-duplicated by URL. */
+function extractLinks(text) {
+  const links = [], seen = {};
+  const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  let m;
+  while ((m = re.exec(String(text || ""))) !== null) {
+    if (!seen[m[2]]) { seen[m[2]] = true; links.push({ label: m[1], url: m[2] }); }
+  }
+  return links;
+}
+
+/* ---------------- posts (Supabase) + version grouping ---------------- */
 async function fetchPosts() {
   if (!supabaseClient) { $("postsError").hidden = false; return; }
   const { data, error } = await supabaseClient
@@ -90,12 +180,50 @@ async function fetchPosts() {
   allPosts = Array.isArray(data) ? data : [];
   renderPosts();
   renderNotesList();
+  renderMapsList();
   updateStats();
-  logActivity("[+] vault synced — " + allPosts.length + " note" + (allPosts.length === 1 ? "" : "s") + " loaded from Supabase");
+  logActivity("[+] vault synced — " + latestNotes().length + " note" + (latestNotes().length === 1 ? "" : "s") + " + " + latestMaps().length + " map" + (latestMaps().length === 1 ? "" : "s") + " loaded from Supabase");
+  if (!hashRouted) { hashRouted = true; routeFromHash(); }
+}
+
+/* A "note" is a group of rows sharing title + category; the newest row wins.
+   Maps are rows in the same table whose category is "Network Maps" and whose
+   content is map JSON — they are versioned the same way, but kept out of the
+   Knowledge Base list (they live in the Network Maps section). */
+function groupKey(p) {
+  return ((p.title || "").trim().toLowerCase()) + "\u0000" + (p.category || "General");
+}
+function isMapRow(p) {
+  if ((p.category || "") !== MAP_CATEGORY) return false;
+  try { const o = JSON.parse(p.content || ""); return !!o && o.__vinayVaultMap === true; } catch (e) { return false; }
+}
+function latestOf(rows) {
+  const byKey = {};
+  rows.forEach(p => {
+    const k = groupKey(p), cur = byKey[k];
+    if (!cur || (p.created_at || "") > (cur.created_at || "") ||
+        ((p.created_at || "") === (cur.created_at || "") && Number(p.id) > Number(cur.id))) byKey[k] = p;
+  });
+  return Object.values(byKey).sort((a, b) =>
+    (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
+}
+function latestNotes() { return latestOf(allPosts.filter(p => !isMapRow(p))); }
+function latestMaps() { return latestOf(allPosts.filter(isMapRow)); }
+function versionsOf(row) {
+  const k = groupKey(row);
+  return allPosts
+    .filter(p => groupKey(p) === k && !isMapRow(p))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
+}
+function mapVersionsOf(row) {
+  const k = groupKey(row);
+  return allPosts
+    .filter(p => groupKey(p) === k && isMapRow(p))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
 }
 
 function filteredPosts() {
-  return allPosts.filter(p => {
+  return latestNotes().filter(p => {
     const catOk = activeCategory === "All" || (p.category || "General") === activeCategory;
     if (!catOk) return false;
     if (!postQuery) return true;
@@ -107,44 +235,141 @@ function filteredPosts() {
 function renderPosts() {
   const grid = $("postsGrid");
   const list = filteredPosts();
+  const total = latestNotes().length;
   $("postsEmpty").hidden = list.length !== 0;
-  $("vaultCount").textContent = list.length + " of " + allPosts.length + " notes shown" +
+  $("vaultCount").textContent = list.length + " of " + total + " notes shown" +
     (activeCategory !== "All" ? " — " + activeCategory : "") +
     (postQuery ? ' — matching "' + postQuery + '"' : "");
   grid.innerHTML = list.map(p => {
     const cat = esc(p.category || "General");
-    return '<article class="post-card" data-id="' + esc(p.id) + '" tabindex="0" role="button" aria-label="Read post: ' + esc(p.title || "Untitled") + '">' +
-      '<span class="chip">' + cat + '</span>' +
-      '<h3>' + esc(p.title || "Untitled") + '</h3>' +
-      '<p>' + esc(excerpt(p.content, 140)) + '</p>' +
-      '<p class="post-meta">' + esc(fmtDate(p.created_at)) + ' &bull; ' + esc(readingTime(p.content)) + '</p>' +
-      '</article>';
+    const versions = versionsOf(p).length;
+    return '<article class="post-card" data-id="' + esc(p.id) + '" tabindex="0" role="button" aria-label="Open note: ' + esc(p.title || "Untitled") + '">' +
+      '<span class="chip">' + cat + "</span>" +
+      "<h3>" + esc(p.title || "Untitled") + "</h3>" +
+      "<p>" + esc(excerpt(p.content, 140)) + "</p>" +
+      '<p class="post-meta">' + esc(fmtDate(p.created_at)) + " &bull; " + esc(readingTime(p.content)) +
+      (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
+      "</article>";
   }).join("");
   grid.querySelectorAll(".post-card").forEach(card => {
-    const open = () => openReader(Number(card.dataset.id));
+    const open = () => openDetail(Number(card.dataset.id));
     card.addEventListener("click", open);
     card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
   });
 }
 
-function openReader(id) {
-  const p = allPosts.find(x => Number(x.id) === id);
-  if (!p) return;
-  currentReaderId = id;
-  $("readerCategory").textContent = p.category || "General";
-  $("readerDate").textContent = fmtDate(p.created_at);
-  $("readerTime").textContent = readingTime(p.content);
-  $("readerTitle").textContent = p.title || "Untitled";
-  $("readerBody").innerHTML = renderBody(p.content);
-  $("readerStatus").textContent = "";
-  $("reader").hidden = false;
-  $("reader").scrollIntoView({ behavior: "smooth", block: "start" });
-  logActivity("[>] opened note: " + (p.title || "Untitled"));
+/* ---------------- note detail view (deep-linkable: #note-<id>) ---------------- */
+function detailUrl(id) {
+  return location.origin + location.pathname + "#note-" + id;
 }
-function closeReader() { $("reader").hidden = true; currentReaderId = null; }
+function openDetail(id, opts) {
+  opts = opts || {};
+  const row = allPosts.find(x => Number(x.id) === id);
+  if (!row) {
+    if (!opts.fromHash) logActivity("[!] note #" + id + " not found in the vault");
+    return false;
+  }
+  if (isMapRow(row)) { openMap(row); return true; } // map rows open in the map builder
+  currentDetailId = id;
+  currentDetailRow = row;
+  renderDetail(row);
+  $("detailView").hidden = false;
+  if (!opts.fromHash && (location.hash || "") !== "#note-" + id) location.hash = "note-" + id;
+  if (!opts.noScroll) $("detailView").scrollIntoView({ behavior: "smooth", block: "start" });
+  logActivity("[>] opened note: " + (row.title || "Untitled"));
+  return true;
+}
+function renderDetail(row) {
+  const versions = versionsOf(row);
+  const latest = versions[0];
+  const isOld = latest && Number(latest.id) !== Number(row.id);
+  $("detailCategory").textContent = row.category || "General";
+  $("detailDate").textContent = fmtDate(row.created_at);
+  $("detailTime").textContent = readingTime(row.content);
+  $("detailVersion").textContent = versions.length > 1
+    ? ("v" + versions.length + (isOld ? " — older version" : " — latest"))
+    : "";
+  $("detailTitle").textContent = row.title || "Untitled";
+  $("detailOldBanner").hidden = !isOld;
+  $("detailEditBtn").style.display = isOld ? "none" : "";
+  $("detailBody").innerHTML = renderBody(row.content);
+  // References: every Markdown link in the note, as one clickable list.
+  const refs = extractLinks(row.content);
+  $("detailRefs").hidden = refs.length === 0;
+  $("detailRefsList").innerHTML = refs.map(r =>
+    '<li><a href="' + esc(r.url) + '" target="_blank" rel="noopener noreferrer">' + esc(r.label) + "</a>" +
+    '<span class="ref-url">' + esc(r.url) + "</span></li>"
+  ).join("");
+  // History: older versions of this note, read-only.
+  const older = versions.filter(v => Number(v.id) !== Number(row.id));
+  $("detailHistory").hidden = versions.length <= 1;
+  $("detailHistoryList").innerHTML = versions.map(v =>
+    '<li><span><strong>' + esc(fmtDate(v.created_at)) + " " + esc(fmtTime(v.created_at)) + "</strong> &bull; " +
+    esc(excerpt(v.content, 90)) + "</span>" +
+    (Number(v.id) === Number(row.id)
+      ? '<span class="pill pill-Low">viewing</span>'
+      : '<button type="button" class="link-btn" data-view-version="' + esc(v.id) + '">View</button>') +
+    "</li>"
+  ).join("");
+  $("detailHistoryList").querySelectorAll("[data-view-version]").forEach(b =>
+    b.addEventListener("click", () => openDetail(Number(b.dataset.viewVersion))));
+  $("detailStatus").textContent = "";
+  bindDetailImages();
+}
+function hideDetailOnly() {
+  $("detailView").hidden = true;
+  currentDetailId = null;
+  currentDetailRow = null;
+}
+function closeDetail() {
+  if ($("detailView").hidden) return;
+  hideDetailOnly();
+  if ((location.hash || "").match(/^#note-/)) location.hash = "blog";
+}
+
+/* Deep links: #note-<id> opens that note; any other hash closes the detail view. */
+function routeFromHash() {
+  const m = (location.hash || "").match(/^#note-(\d+)$/);
+  if (m) {
+    const id = Number(m[1]);
+    if (currentDetailId === id && !$("detailView").hidden) return;
+    if (!openDetail(id, { fromHash: true })) logActivity("[!] link target #note-" + id + " not found in the vault");
+  } else if (!$("detailView").hidden) {
+    hideDetailOnly();
+  }
+}
+
+async function copyDetailLink() {
+  if (!currentDetailId) return;
+  const url = detailUrl(currentDetailId);
+  const done = () => {
+    $("detailStatus").textContent = "[+] Link copied — open it in any tab to jump straight to this note.";
+    logActivity("[+] copied note link: " + url);
+  };
+  try { await navigator.clipboard.writeText(url); done(); }
+  catch (e) {
+    const ta = document.createElement("textarea");
+    ta.value = url; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); }
+    catch (err) { $("detailStatus").textContent = "Copy failed — the link is: " + url; }
+    ta.remove();
+  }
+}
+function openDetailInNewTab() {
+  if (!currentDetailId) return;
+  window.open(detailUrl(currentDetailId), "_blank");
+}
 
 /* Markdown export for a single note (copy) and for the whole vault (download). */
 function noteToMarkdown(p) {
+  if (isMapRow(p)) {
+    let map = null;
+    try { map = JSON.parse(p.content || ""); } catch (e) { map = null; }
+    return "# " + (p.title || "Untitled map") + " (Network Map)\n\n" +
+      "_Category: Network Maps · " + fmtDate(p.created_at) + "_\n\n" +
+      (map ? ("Devices: " + (map.nodes || []).length + " · Links: " + (map.links || []).length + "\n") : "") +
+      "Map data is stored as JSON in the vault — export the map as JSON from the Network Maps section.\n";
+  }
   return "# " + (p.title || "Untitled") + "\n\n" +
     "_Category: " + (p.category || "General") + " · " + fmtDate(p.created_at) + "_\n\n" +
     (p.content || "") + "\n";
@@ -158,29 +383,30 @@ function downloadFile(filename, text, mime) {
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
 }
 function exportNotesJSON() {
-  if (!allPosts.length) { logActivity("[!] export aborted — vault is empty"); return; }
-  downloadFile("vinay-vault-notes.json", JSON.stringify(allPosts, null, 2), "application/json");
-  logActivity("[+] exported " + allPosts.length + " notes as JSON");
+  const notes = latestNotes();
+  if (!notes.length && !latestMaps().length) { logActivity("[!] export aborted — vault is empty"); return; }
+  downloadFile("vinay-vault-notes.json", JSON.stringify(latestNotes().concat(latestMaps()), null, 2), "application/json");
+  logActivity("[+] exported " + notes.length + " notes as JSON");
 }
 function exportNotesMD() {
-  if (!allPosts.length) { logActivity("[!] export aborted — vault is empty"); return; }
-  downloadFile("vinay-vault-notes.md", allPosts.map(noteToMarkdown).join("\n---\n\n"), "text/markdown");
-  logActivity("[+] exported " + allPosts.length + " notes as Markdown");
+  const notes = latestNotes();
+  if (!notes.length) { logActivity("[!] export aborted — vault is empty"); return; }
+  downloadFile("vinay-vault-notes.md", notes.map(noteToMarkdown).join("\n---\n\n"), "text/markdown");
+  logActivity("[+] exported " + notes.length + " notes as Markdown");
 }
 async function copyCurrentAsMarkdown() {
-  const p = allPosts.find(x => Number(x.id) === currentReaderId);
+  const p = currentDetailRow;
   if (!p) return;
   const md = noteToMarkdown(p);
   try {
     await navigator.clipboard.writeText(md);
-    $("readerStatus").textContent = "[+] copied as Markdown";
+    $("detailStatus").textContent = "[+] copied as Markdown";
     logActivity("[+] copied note as Markdown: " + (p.title || "Untitled"));
   } catch (e) {
-    // Clipboard API needs a secure context — fall back to a selectable prompt.
     const ta = document.createElement("textarea");
     ta.value = md; document.body.appendChild(ta); ta.select();
-    try { document.execCommand("copy"); $("readerStatus").textContent = "[+] copied as Markdown"; }
-    catch (err) { $("readerStatus").textContent = "Copy failed — select the note text manually."; $("readerStatus").classList.add("error"); }
+    try { document.execCommand("copy"); $("detailStatus").textContent = "[+] copied as Markdown"; }
+    catch (err) { $("detailStatus").textContent = "Copy failed — select the note text manually."; $("detailStatus").classList.add("error"); }
     ta.remove();
   }
 }
@@ -212,16 +438,19 @@ function buildCategoryUI() {
 }
 function setCategory(c) {
   activeCategory = c;
-  closeReader();
+  closeDetail();
   buildCategoryUI();
   renderPosts();
   logActivity("[>] filter: " + c);
 }
 
-/* ---------------- shared Supabase insert (quick capture + publish) ---------------- */
+/* ---------------- shared Supabase insert (quick capture + publish + maps) ----
+   .select() returns the inserted row, so the caller gets the real id — needed
+   to open a freshly saved note/map in its detail view. NEVER add .update()
+   or .delete() here: the anon key cannot do them (see header comment). */
 async function insertNote(title, body, category) {
   if (!supabaseClient) return { error: { message: "Supabase is not available" } };
-  return await supabaseClient.from("notes").insert([{ title: title, content: body, category: category }]);
+  return await supabaseClient.from("notes").insert([{ title: title, content: body, category: category }]).select();
 }
 
 /* ---------------- quick capture: NEW INTEL ---------------- */
@@ -266,7 +495,14 @@ function quickCaptureDraft() {
   logActivity("[+] draft saved locally: \"" + (title || "Untitled draft") + "\"");
 }
 
-/* ---------------- editor: drafts + publish ---------------- */
+/* ---------------- editor: drafts + publish (+ version-based editing) ----------------
+   One editor for new notes and edits. When editing, `editingGroup` is set and
+   Publish inserts a NEW row (a new version) instead of overwriting — see the
+   header comment for why. If the title/category are changed while editing,
+   the save lands as a new note under the new title/category (a fork), and
+   the old versions stay under the old title. */
+let editingGroup = null; // {title, category} of the note being edited, or null
+
 function loadDrafts() {
   try { return JSON.parse(localStorage.getItem(DRAFTS_KEY) || "[]"); } catch (e) { return []; }
 }
@@ -286,6 +522,7 @@ function renderDrafts() {
   $("draftsList").querySelectorAll("[data-resume]").forEach(b => b.addEventListener("click", () => {
     const d = loadDrafts().find(x => x.id === b.dataset.resume);
     if (!d) return;
+    exitEditMode();
     $("postTitle").value = d.title || ""; $("postCategory").value = d.category || "General";
     $("postBody").value = d.body || "";
     $("postStatus").textContent = "Draft loaded — edit and publish when ready.";
@@ -322,27 +559,180 @@ function setPostStatus(msg, isError) {
   el.classList.toggle("error", !!isError);
 }
 
+function enterEditMode(row) {
+  editingGroup = { title: row.title || "", category: row.category || "General" };
+  $("postTitle").value = row.title || "";
+  $("postCategory").value = row.category || "General";
+  $("postBody").value = row.content || "";
+  $("publishBtn").textContent = "Save changes (new version)";
+  $("cancelEditBtn").hidden = false;
+  setPostStatus("Editing \"" + (row.title || "Untitled") + "\" — saving creates a NEW version. The current version stays under History in the detail view.");
+  $("write").scrollIntoView({ behavior: "smooth" });
+  $("postBody").focus();
+  logActivity("[>] editing note: " + (row.title || "Untitled"));
+}
+function exitEditMode() {
+  editingGroup = null;
+  $("postTitle").value = ""; $("postBody").value = "";
+  $("publishBtn").textContent = "Publish to Vault";
+  $("cancelEditBtn").hidden = true;
+  setPostStatus("");
+}
+
 async function publishPost(e) {
   if (e) e.preventDefault();
   const title = $("postTitle").value.trim();
   const body = $("postBody").value.trim();
   const category = $("postCategory").value;
+  const wasEditing = !!editingGroup;
   if (!title || !body) { setPostStatus("Title and body are both required to publish.", true); return; }
   if (!supabaseClient) { setPostStatus("Supabase is not available — the post was not published. Your draft is still safe.", true); return; }
-  setPostStatus("Publishing to vault…");
-  const { error } = await insertNote(title, body, category);
+  setPostStatus(wasEditing ? "Saving a new version…" : "Publishing to vault…");
+  const { data, error } = await insertNote(title, body, category);
   if (error) {
     console.error(error);
     setPostStatus("Publish failed: " + (error.message || "check console / Supabase permissions.") + " Nothing was lost — save it as a draft and retry.", true);
     logActivity("[!] publish failed — " + (error.message || "supabase error"));
     return;
   }
-  $("postTitle").value = ""; $("postBody").value = "";
-  setPostStatus("[+] Published to the Knowledge Base.");
-  logActivity("[+] published: \"" + title + "\" [" + category + "]");
+  const newId = data && data[0] ? Number(data[0].id) : null;
+  exitEditMode();
+  if (wasEditing) {
+    setPostStatus("[+] Saved as a new version — the previous version is kept under History in the detail view.");
+    logActivity("[+] saved new version: \"" + title + "\" [" + category + "]");
+  } else {
+    setPostStatus("[+] Published to the Knowledge Base.");
+    logActivity("[+] published: \"" + title + "\" [" + category + "]");
+  }
   await fetchPosts();
   setCategory(category);
-  $("blog").scrollIntoView({ behavior: "smooth" });
+  if (newId) openDetail(newId);
+  else $("blog").scrollIntoView({ behavior: "smooth" });
+}
+
+/* ---------------- editor tools: sections, images, links ---------------- */
+function appendToBody(text) {
+  const ta = $("postBody");
+  const cur = ta.value;
+  ta.value = (cur && !cur.endsWith("\n") ? cur + "\n" : cur) + text;
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function addSection() {
+  appendToBody("\n## New section\n\nWrite this part here...\n");
+  setPostStatus("Section added — rename the heading and fill it in. Sections fold open/closed in the detail view.");
+}
+function insertImageUrl() {
+  const url = ($("imgUrlInput").value || "").trim();
+  const status = $("imgStatus");
+  if (!/^https?:\/\/.+/i.test(url)) {
+    status.textContent = "[!] That is not a valid image URL — it must start with http:// or https://";
+    status.classList.add("error");
+    return;
+  }
+  appendToBody("\n\n![image](" + url + ")\n");
+  $("imgUrlInput").value = "";
+  status.textContent = "[+] Image added to the note body.";
+  status.classList.remove("error");
+  logActivity("[+] image added (URL) to editor");
+}
+/* Uploaded images are downscaled in the browser (max 1200px longest side,
+   JPEG quality 0.8) and stored inline in the note as a Markdown data URL —
+   no new storage service. A single image must stay under ~2MB after
+   downscaling; anything bigger is rejected with an error. */
+function downscaleImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !file.type || file.type.indexOf("image/") !== 0) {
+      reject(new Error("That file is not an image.")); return;
+    }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxSide = 1200;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff"; // JPEG has no transparency — white behind it
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.8);
+        const approxBytes = Math.floor(dataUrl.length * 0.75);
+        if (approxBytes > 2 * 1024 * 1024) {
+          reject(new Error("Image is still over ~2MB after downscaling (" + Math.round(approxBytes / 1024 / 1024 * 10) / 10 + "MB) — use a smaller image or a URL instead."));
+          return;
+        }
+        resolve(dataUrl);
+      } catch (err) { URL.revokeObjectURL(url); reject(err); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Could not read that image file.")); };
+    img.src = url;
+  });
+}
+async function handleImageUpload(file) {
+  const status = $("imgStatus");
+  if (!file) return;
+  status.textContent = "[...] downscaling image…";
+  status.classList.remove("error");
+  try {
+    const dataUrl = await downscaleImage(file);
+    const name = (file.name || "image").replace(/\s+/g, "-");
+    appendToBody("\n\n![" + name + "](" + dataUrl + ")\n");
+    status.textContent = "[+] Image added to the note body (stored inside the note, downscaled).";
+    $("imgFileInput").value = "";
+    logActivity("[+] image added (upload) to editor");
+  } catch (err) {
+    status.textContent = "[!] " + (err && err.message ? err.message : "Image could not be added.");
+    status.classList.add("error");
+  }
+}
+function insertReferenceLink() {
+  const label = ($("linkLabelInput").value || "").trim();
+  const url = ($("linkUrlInput").value || "").trim();
+  const status = $("linkStatus");
+  if (!label || !url) {
+    status.textContent = "[!] A label and a URL are both required.";
+    status.classList.add("error");
+    return;
+  }
+  if (!/^https?:\/\/.+/i.test(url)) {
+    status.textContent = "[!] That URL must start with http:// or https://";
+    status.classList.add("error");
+    return;
+  }
+  const ta = $("postBody");
+  const linkLine = "- [" + label + "](" + url + ")";
+  if (/^## References/m.test(ta.value)) {
+    // A References section already exists — append the link at the end of the body.
+    appendToBody("\n" + linkLine + "\n");
+  } else {
+    appendToBody("\n\n## References\n" + linkLine + "\n");
+  }
+  $("linkLabelInput").value = ""; $("linkUrlInput").value = "";
+  status.textContent = "[+] Reference link added — it shows in the References list in the detail view.";
+  status.classList.remove("error");
+  logActivity("[+] reference link added to editor");
+}
+
+/* ---------------- image lightbox (tap an image to view it larger) ---------------- */
+function openLightbox(src, alt) {
+  $("lightboxImg").src = src;
+  $("lightboxImg").alt = alt || "";
+  $("lightboxCaption").textContent = alt || "";
+  $("imgLightbox").hidden = false;
+}
+function closeLightbox() {
+  $("imgLightbox").hidden = true;
+  $("lightboxImg").src = "";
+}
+function bindDetailImages() {
+  document.querySelectorAll("#detailBody .note-img, #detailBody .note-img-inline").forEach(img => {
+    img.addEventListener("click", () => openLightbox(img.src, img.alt || ""));
+  });
 }
 
 /* ---------------- quick private note (original behaviour) ---------------- */
@@ -365,7 +755,7 @@ window.saveNote = saveNote;
 function renderNotesList() {
   const list = $("notesList");
   if (!list) return;
-  list.innerHTML = allPosts.slice(0, 10).map(note =>
+  list.innerHTML = latestNotes().slice(0, 10).map(note =>
     "<li><strong>" + esc(note.title) + "</strong><br>" + esc(note.content) +
     "<br><small>" + esc(note.category || "General") + " &bull; " + esc(new Date(note.created_at).toLocaleString()) + "</small></li>"
   ).join("");
@@ -457,6 +847,7 @@ function taskAction(id, act) {
     tasks = tasks.filter(x => x.id !== id);
     persistTasks(); renderTasks(); logActivity("[-] task deleted: " + t.title); return;
   } else if (act === "post") {
+    exitEditMode();
     $("postTitle").value = t.title;
     $("postCategory").value = t.category || "General";
     $("postBody").value = (t.notes ? t.notes + "\n\n" : "") + "# " + t.title + "\n";
@@ -491,11 +882,14 @@ function addTask(e) {
 }
 
 function updateStats() {
-  $("statPosts").textContent = allPosts.length;
+  const notes = latestNotes();
+  const maps = latestMaps();
+  $("statPosts").textContent = notes.length;
+  $("statMaps").textContent = maps.length;
   $("statTasks").textContent = tasks.filter(t => t.status !== "done").length;
   $("statDrafts").textContent = loadDrafts().length;
   const perCat = {};
-  allPosts.forEach(p => { const c = p.category || "General"; perCat[c] = (perCat[c] || 0) + 1; });
+  notes.forEach(p => { const c = p.category || "General"; perCat[c] = (perCat[c] || 0) + 1; });
   $("statCats").textContent = Object.keys(perCat).length;
   // Category breakdown pills on the dashboard (click = filter).
   const breakdown = $("catBreakdown");
@@ -581,6 +975,7 @@ function startMatrixRain() {
 const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Dashboard", run: () => scrollToId("dashboard") },
   { tag: "go", label: "Go to Knowledge Base", run: () => scrollToId("blog") },
+  { tag: "go", label: "Go to Network Maps", run: () => scrollToId("maps") },
   { tag: "go", label: "Go to Write a Post", run: () => scrollToId("write") },
   { tag: "go", label: "Go to Tasks", run: () => scrollToId("tasks") },
   { tag: "go", label: "Go to Cyber Lab", run: () => scrollToId("lab") },
@@ -588,6 +983,7 @@ const PALETTE_COMMANDS = [
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => { scrollToId("quick-capture"); setTimeout(() => $("qcTitle").focus(), 400); } },
   { tag: "new", label: "New Task", run: () => { scrollToId("tasks"); setTimeout(() => $("taskTitle").focus(), 400); } },
   { tag: "new", label: "New Draft (long-form editor)", run: () => { scrollToId("write"); setTimeout(() => $("postTitle").focus(), 400); } },
+  { tag: "new", label: "New Network Map", run: () => { newMap(); scrollToId("maps"); } },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
   { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
   { tag: "filter", label: "Show all notes", run: () => { setCategory("All"); scrollToId("blog"); } }
@@ -607,12 +1003,17 @@ function openPalette() {
 function closePalette() { $("paletteOverlay").hidden = true; }
 function paletteMatches(query) {
   const q = query.trim().toLowerCase();
-  const noteItems = allPosts
-    .filter(p => !q || (p.title + " " + (p.content || "") + " " + (p.category || "")).toLowerCase().includes(q))
+  const matchesText = p => !q || (p.title + " " + (p.content || "") + " " + (p.category || "")).toLowerCase().includes(q);
+  const noteItems = latestNotes()
+    .filter(matchesText)
     .slice(0, 8)
-    .map(p => ({ tag: "note", label: (p.title || "Untitled") + " — " + (p.category || "General"), run: () => { setCategory("All"); openReader(Number(p.id)); } }));
+    .map(p => ({ tag: "note", label: (p.title || "Untitled") + " — " + (p.category || "General"), run: () => { setCategory("All"); openDetail(Number(p.id)); } }));
+  const mapItems = latestMaps()
+    .filter(m => !q || (m.title || "").toLowerCase().includes(q))
+    .slice(0, 4)
+    .map(m => ({ tag: "map", label: (m.title || "Untitled map") + " — Network Map", run: () => { openMap(m); scrollToId("maps"); } }));
   const cmdItems = PALETTE_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.tag.includes(q));
-  return cmdItems.concat(noteItems);
+  return cmdItems.concat(noteItems, mapItems);
 }
 function renderPalette(query) {
   paletteItems = paletteMatches(query);
@@ -654,11 +1055,12 @@ function initPalette() {
       $("paletteOverlay").hidden ? openPalette() : closePalette();
     } else if (e.key === "Escape" && !$("paletteOverlay").hidden) {
       closePalette();
+    } else if (e.key === "Escape" && !$("imgLightbox").hidden) {
+      closeLightbox();
     }
   });
 }
 function renderPaletteKeepSelection() {
-  const q = $("paletteInput").value;
   const items = paletteItems;
   const list = $("paletteList");
   list.innerHTML = items.map((item, i) =>
@@ -668,7 +1070,365 @@ function renderPaletteKeepSelection() {
     paletteSelected = Number(li.dataset.i);
     runPaletteSelection();
   }));
-  void q;
+}
+
+/* ---------------- NETWORK MAPS ----------------
+   Topology builder on an SVG canvas. A map is stored as ONE Supabase note:
+   category "Network Maps", content = JSON
+   {"__vinayVaultMap": true, "name": ..., "nodes": [{id,type,x,y,name}],
+    "links": [{id,from,to,label}]}
+   Saving an edited map inserts a new row — the same version rule as notes
+   (see header comment). Maps never appear in the Knowledge Base grid.
+   Interaction is tap-first so it works on a phone: tap a device to select
+   it, tap "Add device" to place one, switch to Connect and tap two devices
+   to link them. Dragging to move works with mouse and touch (pointer events). */
+const MAP_DEVICE_TYPES = [
+  { type: "Switch", glyph: "SW", color: "#00ff41" },
+  { type: "Router", glyph: "RT", color: "#00e5ff" },
+  { type: "Firewall", glyph: "FW", color: "#ff3b5c" },
+  { type: "Server", glyph: "SV", color: "#ffb000" },
+  { type: "Access Point", glyph: "AP", color: "#7dffa0" },
+  { type: "Cloud", glyph: "CL", color: "#00e5ff" },
+  { type: "Workstation", glyph: "WS", color: "#d6ffd9" },
+  { type: "Storage", glyph: "ST", color: "#ffb000" },
+  { type: "Other", glyph: "??", color: "#8fbf96" }
+];
+function deviceStyle(type) {
+  const found = MAP_DEVICE_TYPES.find(d => d.type === type);
+  return found || MAP_DEVICE_TYPES[MAP_DEVICE_TYPES.length - 1];
+}
+let currentMap = { name: "", nodes: [], links: [] };
+let mapMode = "select"; // "select" | "connect"
+let mapSelected = null; // {kind: "node"|"link", id} or null
+let mapPendingFrom = null;
+let editingMapRowId = null;
+let mapDrag = null;
+
+function parseMapRow(row) {
+  try {
+    const o = JSON.parse(row.content || "");
+    if (!o || o.__vinayVaultMap !== true) return null;
+    return { name: o.name || row.title || "Untitled map", nodes: Array.isArray(o.nodes) ? o.nodes : [], links: Array.isArray(o.links) ? o.links : [] };
+  } catch (e) { return null; }
+}
+function setMapStatus(msg, isError) {
+  const el = $("mapStatus");
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+}
+function mapNodeById(id) { return currentMap.nodes.find(n => n.id === id); }
+
+function renderMap() {
+  const linksLayer = $("mapLinksLayer");
+  const nodesLayer = $("mapNodesLayer");
+  // Links first (under the nodes).
+  linksLayer.innerHTML = currentMap.links.map(l => {
+    const a = mapNodeById(l.from), b = mapNodeById(l.to);
+    if (!a || !b) return "";
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    const sel = mapSelected && mapSelected.kind === "link" && mapSelected.id === l.id;
+    return '<g class="map-link' + (sel ? " selected" : "") + '" data-link-id="' + esc(l.id) + '">' +
+      '<line x1="' + a.x + '" y1="' + a.y + '" x2="' + b.x + '" y2="' + b.y + '" stroke="' + (sel ? "#00ff41" : "#2f5c39") + '" stroke-width="' + (sel ? 3 : 2) + '" />' +
+      '<text class="map-link-label" x="' + mx + '" y="' + (my - 6) + '" fill="#00e5ff" font-size="12" font-family="monospace" text-anchor="middle" paint-order="stroke" stroke="#020503" stroke-width="4">' + esc(l.label || "") + "</text>" +
+      "</g>";
+  }).join("");
+  nodesLayer.innerHTML = currentMap.nodes.map(n => {
+    const st = deviceStyle(n.type);
+    const sel = mapSelected && mapSelected.kind === "node" && mapSelected.id === n.id;
+    const pending = mapPendingFrom === n.id;
+    return '<g class="map-node' + (sel ? " selected" : "") + (pending ? " pending" : "") + '" data-node-id="' + esc(n.id) + '" transform="translate(' + n.x + "," + n.y + ')">' +
+      '<rect x="-55" y="-28" width="110" height="56" rx="10" fill="#081009" stroke="' + st.color + '" stroke-width="' + (sel || pending ? 3 : 2) + '"' + (pending ? ' stroke-dasharray="6 4"' : "") + " />" +
+      '<text y="-4" fill="' + st.color + '" font-size="16" font-weight="800" font-family="monospace" text-anchor="middle">' + esc(st.glyph) + "</text>" +
+      '<text y="16" fill="#d6ffd9" font-size="11" font-family="monospace" text-anchor="middle">' + esc(n.name || n.type) + "</text>" +
+      "</g>";
+  }).join("");
+  renderMapInspector();
+}
+function renderMapInspector() {
+  const box = $("mapInspector");
+  if (!mapSelected) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  box.hidden = false;
+  if (mapSelected.kind === "node") {
+    const n = mapNodeById(mapSelected.id);
+    if (!n) { box.hidden = true; return; }
+    box.innerHTML =
+      '<p class="inspector-title">// SELECTED DEVICE — ' + esc(n.type) + "</p>" +
+      '<label>Device name <input type="text" id="mapNodeName" value="' + esc(n.name || "") + '" maxlength="60" /></label>' +
+      '<p class="hint">Drag the device on the canvas to move it. Rename it here — the name updates as you type.</p>' +
+      '<button type="button" class="btn ghost small danger-btn" id="mapDeleteNodeBtn">Delete device</button>';
+    $("mapNodeName").addEventListener("input", e => { n.name = e.target.value; renderMapNodesOnly(); });
+    $("mapDeleteNodeBtn").addEventListener("click", () => deleteSelectedMapItem());
+  } else {
+    const l = currentMap.links.find(x => x.id === mapSelected.id);
+    if (!l) { box.hidden = true; return; }
+    const a = mapNodeById(l.from), b = mapNodeById(l.to);
+    box.innerHTML =
+      '<p class="inspector-title">// SELECTED LINK</p>' +
+      '<p class="hint">' + esc(a ? (a.name || a.type) : "?") + " &harr; " + esc(b ? (b.name || b.type) : "?") + "</p>" +
+      '<label>Link label <input type="text" id="mapLinkLabelEdit" value="' + esc(l.label || "") + '" maxlength="40" /></label>' +
+      '<button type="button" class="btn ghost small danger-btn" id="mapDeleteLinkBtn">Delete link</button>';
+    $("mapLinkLabelEdit").addEventListener("input", e => { l.label = e.target.value; renderMap(); });
+  }
+}
+/* Re-render only node labels while typing a device name (keeps focus in the input). */
+function renderMapNodesOnly() {
+  const nodesLayer = $("mapNodesLayer");
+  currentMap.nodes.forEach(n => {
+    const g = nodesLayer.querySelector('[data-node-id="' + CSS.escape(n.id) + '"]');
+    if (!g) return;
+    const texts = g.querySelectorAll("text");
+    if (texts[1]) texts[1].textContent = n.name || n.type;
+  });
+}
+function selectMapItem(kind, id) {
+  mapSelected = kind ? { kind: kind, id: id } : null;
+  if (kind) mapPendingFrom = null;
+  renderMap();
+}
+function deleteSelectedMapItem() {
+  if (!mapSelected) return;
+  if (mapSelected.kind === "node") {
+    const n = mapNodeById(mapSelected.id);
+    currentMap.links = currentMap.links.filter(l => l.from !== mapSelected.id && l.to !== mapSelected.id);
+    currentMap.nodes = currentMap.nodes.filter(x => x.id !== mapSelected.id);
+    setMapStatus("[-] Device removed: " + (n ? (n.name || n.type) : "") + " (its links went too). Save the map to keep this change.");
+    logActivity("[-] map device removed");
+  } else {
+    currentMap.links = currentMap.links.filter(l => l.id !== mapSelected.id);
+    setMapStatus("[-] Link removed. Save the map to keep this change.");
+    logActivity("[-] map link removed");
+  }
+  mapSelected = null;
+  renderMap();
+}
+function addMapDevice() {
+  const type = $("mapDeviceType").value;
+  const st = deviceStyle(type);
+  const count = currentMap.nodes.filter(n => n.type === type).length + 1;
+  const node = {
+    id: "n" + Date.now() + Math.floor(Math.random() * 999),
+    type: type,
+    name: st.glyph + "-" + String(count).padStart(2, "0"),
+    x: 450 + ((currentMap.nodes.length % 5) - 2) * 60,
+    y: 110 + Math.floor(currentMap.nodes.length / 5) * 100
+  };
+  currentMap.nodes.push(node);
+  selectMapItem("node", node.id);
+  renderMap();
+  setMapStatus("[+] " + type + " added as \"" + node.name + "\" — rename it in the panel below the canvas, drag it into place.");
+  logActivity("[+] map device added: " + type);
+}
+function setMapMode(mode) {
+  mapMode = mode;
+  mapPendingFrom = null;
+  $("mapModeSelectBtn").classList.toggle("mode-active", mode === "select");
+  $("mapModeConnectBtn").classList.toggle("mode-active", mode === "connect");
+  $("mapModeSelectBtn").setAttribute("aria-pressed", mode === "select" ? "true" : "false");
+  $("mapModeConnectBtn").setAttribute("aria-pressed", mode === "connect" ? "true" : "false");
+  $("mapHint").textContent = mode === "connect"
+    ? "CONNECT mode: tap one device, then tap a second device to link them. The link uses the label in the box above."
+    : "Tap a device to select it. Drag it to move it. Switch to Connect and tap two devices to link them.";
+  renderMap();
+}
+function connectTap(id) {
+  if (!mapPendingFrom) {
+    mapPendingFrom = id;
+    renderMap();
+    setMapStatus("Connect: first device selected — tap a second device to link them.");
+    return;
+  }
+  if (mapPendingFrom === id) { mapPendingFrom = null; renderMap(); return; }
+  const exists = currentMap.links.some(l =>
+    (l.from === mapPendingFrom && l.to === id) || (l.from === id && l.to === mapPendingFrom));
+  if (exists) {
+    setMapStatus("[!] Those two devices are already linked.");
+    mapPendingFrom = null; renderMap(); return;
+  }
+  const label = (($("mapLinkLabel").value || "1G").trim()) || "1G";
+  currentMap.links.push({ id: "l" + Date.now() + Math.floor(Math.random() * 999), from: mapPendingFrom, to: id, label: label });
+  mapPendingFrom = null;
+  renderMap();
+  setMapStatus("[+] Link created: " + label + ". Save the map to keep it.");
+  logActivity("[+] map link added: " + label);
+}
+function mapSvgPoint(e) {
+  const svg = $("mapCanvas");
+  const pt = svg.createSVGPoint();
+  pt.x = e.clientX; pt.y = e.clientY;
+  return pt.matrixTransform(svg.getScreenCTM().inverse());
+}
+function initMapCanvas() {
+  const svg = $("mapCanvas");
+  svg.addEventListener("pointerdown", e => {
+    const nodeEl = e.target && e.target.closest ? e.target.closest("[data-node-id]") : null;
+    const linkEl = !nodeEl && e.target && e.target.closest ? e.target.closest("[data-link-id]") : null;
+    if (mapMode === "connect") {
+      if (nodeEl) connectTap(nodeEl.dataset.nodeId);
+      else { mapPendingFrom = null; renderMap(); }
+      return;
+    }
+    if (nodeEl) {
+      const node = mapNodeById(nodeEl.dataset.nodeId);
+      if (!node) return;
+      const p = mapSvgPoint(e);
+      mapDrag = { id: node.id, dx: node.x - p.x, dy: node.y - p.y, moved: false, startX: p.x, startY: p.y };
+      try { svg.setPointerCapture(e.pointerId); } catch (err) { /* pointer capture is best-effort */ }
+      e.preventDefault();
+    } else if (linkEl) {
+      selectMapItem("link", linkEl.dataset.linkId);
+    } else {
+      selectMapItem(null);
+    }
+  });
+  svg.addEventListener("pointermove", e => {
+    if (!mapDrag) return;
+    const p = mapSvgPoint(e);
+    const node = mapNodeById(mapDrag.id);
+    if (!node) return;
+    if (Math.abs(p.x - mapDrag.startX) > 5 || Math.abs(p.y - mapDrag.startY) > 5) mapDrag.moved = true;
+    node.x = Math.round(Math.max(60, Math.min(840, p.x + mapDrag.dx)));
+    node.y = Math.round(Math.max(32, Math.min(488, p.y + mapDrag.dy)));
+    renderMap();
+  });
+  const endDrag = () => {
+    if (!mapDrag) return;
+    const d = mapDrag; mapDrag = null;
+    if (!d.moved) selectMapItem("node", d.id);
+  };
+  svg.addEventListener("pointerup", endDrag);
+  svg.addEventListener("pointercancel", () => { mapDrag = null; });
+}
+function newMap() {
+  currentMap = { name: "", nodes: [], links: [] };
+  editingMapRowId = null;
+  mapSelected = null;
+  mapPendingFrom = null;
+  $("mapName").value = "";
+  setMapStatus("");
+  renderMap();
+  logActivity("[>] new blank map started");
+}
+function openMap(row) {
+  const parsed = parseMapRow(row);
+  if (!parsed) { setMapStatus("[!] That map row could not be read.", true); return; }
+  currentMap = { name: parsed.name, nodes: parsed.nodes, links: parsed.links };
+  editingMapRowId = Number(row.id);
+  mapSelected = null;
+  mapPendingFrom = null;
+  $("mapName").value = parsed.name;
+  const versions = mapVersionsOf(row).length;
+  setMapStatus("Opened \"" + parsed.name + "\"" + (versions > 1 ? " — v" + versions + " (latest). Saving creates a new version." : ".") + " Edit it, then Save map.");
+  renderMap();
+  logActivity("[>] opened map: " + parsed.name);
+}
+async function saveMap() {
+  const name = (($("mapName").value || "").trim()) || "Untitled map";
+  $("mapName").value = name;
+  const payload = { __vinayVaultMap: true, name: name, nodes: currentMap.nodes, links: currentMap.links };
+  const content = JSON.stringify(payload);
+  if (!supabaseClient) { setMapStatus("[!] Supabase is not available — the map was not saved.", true); return; }
+  setMapStatus("[...] saving map to vault...");
+  const { data, error } = await insertNote(name, content, MAP_CATEGORY);
+  if (error) {
+    console.error(error);
+    setMapStatus("[!] SAVE FAILED: " + (error.message || "check console / Supabase permissions.") + " — your map is still on screen.", true);
+    logActivity("[!] map save failed — " + (error.message || "supabase error"));
+    return;
+  }
+  if (data && data[0]) editingMapRowId = Number(data[0].id);
+  await fetchPosts();
+  setMapStatus("[+] Map \"" + name + "\" saved to the vault (Network Maps). Saving again later creates a new version — older versions stay in the vault.");
+  logActivity("[+] map saved: \"" + name + "\"");
+}
+function renderMapsList() {
+  const maps = latestMaps();
+  $("mapsCount").textContent = maps.length ? "(" + maps.length + " saved)" : "";
+  $("mapsEmpty").hidden = maps.length !== 0;
+  $("mapsList").innerHTML = maps.map(row => {
+    const parsed = parseMapRow(row);
+    const nodes = parsed ? parsed.nodes.length : 0;
+    const links = parsed ? parsed.links.length : 0;
+    const versions = mapVersionsOf(row).length;
+    return '<article class="map-card" data-id="' + esc(row.id) + '">' +
+      '<h3>' + esc(row.title || "Untitled map") + "</h3>" +
+      '<p>' + nodes + " device" + (nodes === 1 ? "" : "s") + " &bull; " + links + " link" + (links === 1 ? "" : "s") +
+      " &bull; " + esc(fmtDate(row.created_at)) + (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
+      '<div class="actions">' +
+      '<button type="button" class="link-btn" data-open-map="' + esc(row.id) + '">Open / Edit</button>' +
+      '<button type="button" class="link-btn" data-export-map="' + esc(row.id) + '">Export JSON</button>' +
+      "</div></article>";
+  }).join("");
+  $("mapsList").querySelectorAll("[data-open-map]").forEach(b => b.addEventListener("click", () => {
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.openMap));
+    if (row) { openMap(row); $("maps").scrollIntoView({ behavior: "smooth" }); }
+  }));
+  $("mapsList").querySelectorAll("[data-export-map]").forEach(b => b.addEventListener("click", () => {
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.exportMap));
+    if (!row) return;
+    downloadFile("vinay-vault-map-" + (row.title || "map").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() + ".json",
+      JSON.stringify(parseMapRow(row) || {}, null, 2), "application/json");
+    logActivity("[+] exported map as JSON: " + (row.title || "Untitled map"));
+  }));
+}
+function exportCurrentMapJSON() {
+  const name = (($("mapName").value || "").trim()) || "Untitled map";
+  const payload = { __vinayVaultMap: true, name: name, nodes: currentMap.nodes, links: currentMap.links };
+  downloadFile("vinay-vault-map-" + name.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() + ".json",
+    JSON.stringify(payload, null, 2), "application/json");
+  logActivity("[+] exported current map as JSON");
+}
+async function exportCurrentMapPNG() {
+  try {
+    const svg = $("mapCanvas");
+    const clone = svg.cloneNode(true);
+    clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
+    clone.setAttribute("width", "1800");
+    clone.setAttribute("height", "1040");
+    // Background rect, so the PNG is not transparent.
+    const bg = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+    bg.setAttribute("x", "0"); bg.setAttribute("y", "0");
+    bg.setAttribute("width", "900"); bg.setAttribute("height", "520");
+    bg.setAttribute("fill", "#020503");
+    clone.insertBefore(bg, clone.firstChild);
+    const xml = new XMLSerializer().serializeToString(clone);
+    const url = URL.createObjectURL(new Blob([xml], { type: "image/svg+xml;charset=utf-8" }));
+    const img = new Image();
+    await new Promise((resolve, reject) => {
+      img.onload = resolve;
+      img.onerror = () => reject(new Error("SVG could not be rasterised"));
+      img.src = url;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = 1800; canvas.height = 1040;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#020503";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, 1800, 1040);
+    URL.revokeObjectURL(url);
+    const name = (($("mapName").value || "").trim()) || "Untitled map";
+    await new Promise((resolve, reject) => {
+      canvas.toBlob(blob => {
+        if (!blob) { reject(new Error("PNG conversion failed")); return; }
+        const a = document.createElement("a");
+        const dl = URL.createObjectURL(blob);
+        a.href = dl;
+        a.download = "vinay-vault-map-" + name.replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() + ".png";
+        document.body.appendChild(a); a.click();
+        setTimeout(() => { URL.revokeObjectURL(dl); a.remove(); }, 500);
+        resolve();
+      }, "image/png");
+    });
+    setMapStatus("[+] Map exported as PNG.");
+    logActivity("[+] exported current map as PNG");
+  } catch (err) {
+    console.error(err);
+    setMapStatus("[!] PNG export failed in this browser — JSON export still works.", true);
+    logActivity("[!] map PNG export failed");
+  }
 }
 
 /* ---------------- init ---------------- */
@@ -676,17 +1436,46 @@ document.addEventListener("DOMContentLoaded", () => {
   buildCategoryUI();
   renderDrafts();
   renderTasks();
+  renderMap();
   updateStats();
   startTyping();
   startMatrixRain();
   initPalette();
+  initMapCanvas();
   $("postSearch").addEventListener("input", e => { postQuery = e.target.value.trim().toLowerCase(); renderPosts(); });
-  $("readerBack").addEventListener("click", closeReader);
+  // Detail view
+  $("detailBack").addEventListener("click", () => { closeDetail(); $("blog").scrollIntoView({ behavior: "smooth" }); });
+  $("detailEditBtn").addEventListener("click", () => { if (currentDetailRow) enterEditMode(currentDetailRow); });
+  $("viewLatestBtn").addEventListener("click", () => {
+    if (!currentDetailRow) return;
+    const latest = versionsOf(currentDetailRow)[0];
+    if (latest) openDetail(Number(latest.id));
+  });
+  $("detailCopyLinkBtn").addEventListener("click", copyDetailLink);
+  $("detailOpenTabBtn").addEventListener("click", openDetailInNewTab);
+  $("detailCopyMdBtn").addEventListener("click", copyCurrentAsMarkdown);
+  // Hash routing for deep links (#note-<id>)
+  window.addEventListener("hashchange", routeFromHash);
+  // Lightbox
+  $("imgLightbox").addEventListener("click", e => { if (e.target === $("imgLightbox") || e.target.id === "lightboxClose" || e.target.id === "lightboxImg") closeLightbox(); });
+  $("lightboxClose").addEventListener("click", closeLightbox);
+  // Editor
   $("postForm").addEventListener("submit", publishPost);
   $("saveDraftBtn").addEventListener("click", saveDraft);
+  $("cancelEditBtn").addEventListener("click", exitEditMode);
   $("clearEditorBtn").addEventListener("click", () => {
+    exitEditMode();
     $("postTitle").value = ""; $("postBody").value = ""; setPostStatus("");
   });
+  $("addSectionBtn").addEventListener("click", addSection);
+  $("addImageBtn").addEventListener("click", () => { $("imagePanel").hidden = !$("imagePanel").hidden; $("linkPanel").hidden = true; });
+  $("closeImgPanelBtn").addEventListener("click", () => { $("imagePanel").hidden = true; });
+  $("insertImgUrlBtn").addEventListener("click", insertImageUrl);
+  $("imgFileInput").addEventListener("change", e => { handleImageUpload(e.target.files && e.target.files[0]); });
+  $("addLinkBtn").addEventListener("click", () => { $("linkPanel").hidden = !$("linkPanel").hidden; $("imagePanel").hidden = true; });
+  $("closeLinkPanelBtn").addEventListener("click", () => { $("linkPanel").hidden = true; });
+  $("insertLinkBtn").addEventListener("click", insertReferenceLink);
+  // Quick capture
   $("quickCaptureForm").addEventListener("submit", quickCapture);
   $("qcDraftBtn").addEventListener("click", quickCaptureDraft);
   $("qcClearBtn").addEventListener("click", () => {
@@ -694,9 +1483,18 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   $("exportJsonBtn").addEventListener("click", exportNotesJSON);
   $("exportMdBtn").addEventListener("click", exportNotesMD);
-  $("copyMdBtn").addEventListener("click", copyCurrentAsMarkdown);
+  // Tasks
   $("taskForm").addEventListener("submit", addTask);
   ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id =>
     $(id).addEventListener("input", renderTasks));
+  // Network Maps
+  $("mapAddDeviceBtn").addEventListener("click", addMapDevice);
+  $("mapModeSelectBtn").addEventListener("click", () => setMapMode("select"));
+  $("mapModeConnectBtn").addEventListener("click", () => setMapMode("connect"));
+  $("mapDeleteSelectedBtn").addEventListener("click", deleteSelectedMapItem);
+  $("mapNewBtn").addEventListener("click", newMap);
+  $("mapSaveBtn").addEventListener("click", saveMap);
+  $("mapExportJsonBtn").addEventListener("click", exportCurrentMapJSON);
+  $("mapExportPngBtn").addEventListener("click", exportCurrentMapPNG);
   fetchPosts();
 });
