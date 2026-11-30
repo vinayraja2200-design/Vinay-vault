@@ -1,6 +1,9 @@
-/* Vinay Vault — rebuilt script.
+/* Vinay Vault — HACKER EDITION script.
    Posts publish to Supabase table "notes" (title, content, category, created_at).
-   Drafts and tasks live in localStorage on this device only — no tasks table exists in Supabase.
+   Quick Capture + Publish both insert into that same table, so notes persist
+   in the database for years and appear in the Knowledge Base immediately.
+   Drafts and tasks live in localStorage on this device only — no tasks table
+   exists in Supabase.
    Supabase URL + publishable key are reused exactly as in the original repo's script.js. */
 "use strict";
 
@@ -24,6 +27,7 @@ let allPosts = [];      // published posts from Supabase
 let activeCategory = "All";
 let postQuery = "";
 let tasks = loadTasks();
+let currentReaderId = null;
 
 /* ---------------- helpers ---------------- */
 function $(id) { return document.getElementById(id); }
@@ -41,11 +45,14 @@ function fmtDate(iso) {
   const d = new Date(iso);
   return isNaN(d) ? "" : d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
+function fmtTime(iso) {
+  const d = new Date(iso);
+  return isNaN(d) ? "" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
 function excerpt(text, n) {
   const t = String(text || "").replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n).trim() + "…" : t;
 }
-/* Render plain text sensibly: # / ## headings, - bullets, blank-line paragraphs. */
 function renderBody(text) {
   const lines = String(text || "").split("\n");
   let html = "", inList = false;
@@ -66,18 +73,25 @@ function renderBody(text) {
   closeList();
   return html || "<p>(Empty post)</p>";
 }
+/* Terminal-style activity log — last action, always visible on the dashboard. */
+function logActivity(msg) {
+  const el = $("activityLog");
+  if (!el) return;
+  el.textContent = "$ [" + fmtTime(new Date().toISOString()) + "] " + msg;
+}
 
 /* ---------------- posts (Supabase) ---------------- */
 async function fetchPosts() {
   if (!supabaseClient) { $("postsError").hidden = false; return; }
   const { data, error } = await supabaseClient
     .from("notes").select("*").order("created_at", { ascending: false });
-  if (error) { console.error(error); $("postsError").hidden = false; return; }
+  if (error) { console.error(error); $("postsError").hidden = false; logActivity("[!] vault sync failed — " + (error.message || "supabase error")); return; }
   $("postsError").hidden = true;
   allPosts = Array.isArray(data) ? data : [];
   renderPosts();
   renderNotesList();
   updateStats();
+  logActivity("[+] vault synced — " + allPosts.length + " note" + (allPosts.length === 1 ? "" : "s") + " loaded from Supabase");
 }
 
 function filteredPosts() {
@@ -94,6 +108,9 @@ function renderPosts() {
   const grid = $("postsGrid");
   const list = filteredPosts();
   $("postsEmpty").hidden = list.length !== 0;
+  $("vaultCount").textContent = list.length + " of " + allPosts.length + " notes shown" +
+    (activeCategory !== "All" ? " — " + activeCategory : "") +
+    (postQuery ? ' — matching "' + postQuery + '"' : "");
   grid.innerHTML = list.map(p => {
     const cat = esc(p.category || "General");
     return '<article class="post-card" data-id="' + esc(p.id) + '" tabindex="0" role="button" aria-label="Read post: ' + esc(p.title || "Untitled") + '">' +
@@ -113,15 +130,60 @@ function renderPosts() {
 function openReader(id) {
   const p = allPosts.find(x => Number(x.id) === id);
   if (!p) return;
+  currentReaderId = id;
   $("readerCategory").textContent = p.category || "General";
   $("readerDate").textContent = fmtDate(p.created_at);
   $("readerTime").textContent = readingTime(p.content);
   $("readerTitle").textContent = p.title || "Untitled";
   $("readerBody").innerHTML = renderBody(p.content);
+  $("readerStatus").textContent = "";
   $("reader").hidden = false;
   $("reader").scrollIntoView({ behavior: "smooth", block: "start" });
+  logActivity("[>] opened note: " + (p.title || "Untitled"));
 }
-function closeReader() { $("reader").hidden = true; }
+function closeReader() { $("reader").hidden = true; currentReaderId = null; }
+
+/* Markdown export for a single note (copy) and for the whole vault (download). */
+function noteToMarkdown(p) {
+  return "# " + (p.title || "Untitled") + "\n\n" +
+    "_Category: " + (p.category || "General") + " · " + fmtDate(p.created_at) + "_\n\n" +
+    (p.content || "") + "\n";
+}
+function downloadFile(filename, text, mime) {
+  const blob = new Blob([text], { type: mime || "text/plain" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
+}
+function exportNotesJSON() {
+  if (!allPosts.length) { logActivity("[!] export aborted — vault is empty"); return; }
+  downloadFile("vinay-vault-notes.json", JSON.stringify(allPosts, null, 2), "application/json");
+  logActivity("[+] exported " + allPosts.length + " notes as JSON");
+}
+function exportNotesMD() {
+  if (!allPosts.length) { logActivity("[!] export aborted — vault is empty"); return; }
+  downloadFile("vinay-vault-notes.md", allPosts.map(noteToMarkdown).join("\n---\n\n"), "text/markdown");
+  logActivity("[+] exported " + allPosts.length + " notes as Markdown");
+}
+async function copyCurrentAsMarkdown() {
+  const p = allPosts.find(x => Number(x.id) === currentReaderId);
+  if (!p) return;
+  const md = noteToMarkdown(p);
+  try {
+    await navigator.clipboard.writeText(md);
+    $("readerStatus").textContent = "[+] copied as Markdown";
+    logActivity("[+] copied note as Markdown: " + (p.title || "Untitled"));
+  } catch (e) {
+    // Clipboard API needs a secure context — fall back to a selectable prompt.
+    const ta = document.createElement("textarea");
+    ta.value = md; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); $("readerStatus").textContent = "[+] copied as Markdown"; }
+    catch (err) { $("readerStatus").textContent = "Copy failed — select the note text manually."; $("readerStatus").classList.add("error"); }
+    ta.remove();
+  }
+}
 
 /* Category tabs + the original category grid both filter posts. */
 function buildCategoryUI() {
@@ -133,7 +195,7 @@ function buildCategoryUI() {
   tabs.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setCategory(b.dataset.cat)));
 
   const grid = $("categoryGrid");
-  grid.innerHTML = CATEGORIES.slice(0, 8).map(c =>
+  grid.innerHTML = CATEGORIES.map(c =>
     '<div data-cat="' + esc(c) + '" class="' + (c === activeCategory ? "active" : "") + '">' + esc(c) + "</div>"
   ).join("");
   grid.querySelectorAll("div").forEach(d => d.addEventListener("click", () => setCategory(d.dataset.cat)));
@@ -142,6 +204,7 @@ function buildCategoryUI() {
     sel.innerHTML = CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
   };
   fillSelect($("postCategory"));
+  fillSelect($("qcCategory"));
   fillSelect($("taskCategory"));
   const tf = $("taskFilterCategory");
   tf.innerHTML = '<option value="all">All categories</option>' +
@@ -152,6 +215,55 @@ function setCategory(c) {
   closeReader();
   buildCategoryUI();
   renderPosts();
+  logActivity("[>] filter: " + c);
+}
+
+/* ---------------- shared Supabase insert (quick capture + publish) ---------------- */
+async function insertNote(title, body, category) {
+  if (!supabaseClient) return { error: { message: "Supabase is not available" } };
+  return await supabaseClient.from("notes").insert([{ title: title, content: body, category: category }]);
+}
+
+/* ---------------- quick capture: NEW INTEL ---------------- */
+async function quickCapture(e) {
+  if (e) e.preventDefault();
+  const title = $("qcTitle").value.trim();
+  const body = $("qcBody").value.trim();
+  const category = $("qcCategory").value;
+  const status = $("qcStatus");
+  const setStatus = (msg, isError) => { status.textContent = msg; status.classList.toggle("error", !!isError); };
+  if (!title || !body) { setStatus("[!] Title and concept are both required.", true); return; }
+  if (!supabaseClient) { setStatus("[!] Supabase is not available — nothing was saved. Try again when back online.", true); return; }
+  setStatus("[...] saving to vault...");
+  const { data, error } = await insertNote(title, body, category);
+  if (error) {
+    console.error(error);
+    setStatus("[!] SAVE FAILED: " + (error.message || "check console / Supabase permissions.") + " — nothing was lost, your text is still in the box. Retry, or Save as Draft.", true);
+    logActivity("[!] quick capture failed — " + (error.message || "supabase error"));
+    return;
+  }
+  // Show it instantly, no reload: prepend the new note, then re-sync for the real id/date.
+  const optimistic = { id: "tmp-" + Date.now(), title: title, content: body, category: category, created_at: new Date().toISOString() };
+  if (data && data[0]) optimistic.id = data[0].id;
+  allPosts.unshift(optimistic);
+  $("qcTitle").value = ""; $("qcBody").value = "";
+  setStatus("[+] SAVED TO VAULT — \"" + title + "\" is now in the Knowledge Base under " + category + ".");
+  logActivity("[+] saved to vault: \"" + title + "\" [" + category + "]");
+  await fetchPosts();
+  setCategory(category);
+  renderPosts();
+}
+function quickCaptureDraft() {
+  const title = $("qcTitle").value.trim();
+  const body = $("qcBody").value.trim();
+  if (!title && !body) { $("qcStatus").textContent = "[!] Write a title or some concept text first."; $("qcStatus").classList.add("error"); return; }
+  const drafts = loadDrafts();
+  drafts.unshift({ id: "d" + Date.now(), title: title || "Untitled draft", category: $("qcCategory").value, body: body, savedAt: new Date().toISOString() });
+  saveDrafts(drafts);
+  renderDrafts();
+  $("qcStatus").textContent = "[+] Draft saved on this device (not in the vault yet — use SAVE TO VAULT to persist it).";
+  $("qcStatus").classList.remove("error");
+  logActivity("[+] draft saved locally: \"" + (title || "Untitled draft") + "\"");
 }
 
 /* ---------------- editor: drafts + publish ---------------- */
@@ -202,6 +314,7 @@ function saveDraft() {
   saveDrafts(drafts);
   renderDrafts();
   setPostStatus("Draft saved on this device.");
+  logActivity("[+] draft saved locally");
 }
 function setPostStatus(msg, isError) {
   const el = $("postStatus");
@@ -216,15 +329,17 @@ async function publishPost(e) {
   const category = $("postCategory").value;
   if (!title || !body) { setPostStatus("Title and body are both required to publish.", true); return; }
   if (!supabaseClient) { setPostStatus("Supabase is not available — the post was not published. Your draft is still safe.", true); return; }
-  setPostStatus("Publishing…");
-  const { error } = await supabaseClient.from("notes").insert([{ title: title, content: body, category: category }]);
+  setPostStatus("Publishing to vault…");
+  const { error } = await insertNote(title, body, category);
   if (error) {
     console.error(error);
     setPostStatus("Publish failed: " + (error.message || "check console / Supabase permissions.") + " Nothing was lost — save it as a draft and retry.", true);
+    logActivity("[!] publish failed — " + (error.message || "supabase error"));
     return;
   }
   $("postTitle").value = ""; $("postBody").value = "";
-  setPostStatus("Published to the Knowledge Base.");
+  setPostStatus("[+] Published to the Knowledge Base.");
+  logActivity("[+] published: \"" + title + "\" [" + category + "]");
   await fetchPosts();
   setCategory(category);
   $("blog").scrollIntoView({ behavior: "smooth" });
@@ -243,6 +358,7 @@ async function saveNote() {
   alert("Note saved successfully!");
   noteInput.value = "";
   await fetchPosts();
+  logActivity("[+] quick private note saved to vault");
 }
 window.saveNote = saveNote;
 
@@ -339,16 +455,18 @@ function taskAction(id, act) {
   else if (act === "delete") {
     if (!confirm("Delete this task?")) return;
     tasks = tasks.filter(x => x.id !== id);
-    persistTasks(); renderTasks(); return;
+    persistTasks(); renderTasks(); logActivity("[-] task deleted: " + t.title); return;
   } else if (act === "post") {
     $("postTitle").value = t.title;
     $("postCategory").value = t.category || "General";
     $("postBody").value = (t.notes ? t.notes + "\n\n" : "") + "# " + t.title + "\n";
     setPostStatus("Task turned into a post draft — edit it, then Save Draft or Publish.");
     $("write").scrollIntoView({ behavior: "smooth" });
+    logActivity("[>] task turned into post draft: " + t.title);
     return;
   }
   persistTasks(); renderTasks();
+  logActivity("[>] task updated: " + t.title + " → " + t.status);
 }
 
 function addTask(e) {
@@ -369,12 +487,187 @@ function addTask(e) {
   e.target.reset();
   $("taskPriority").value = "Medium";
   renderTasks();
+  logActivity("[+] task added: " + title);
 }
 
 function updateStats() {
   $("statPosts").textContent = allPosts.length;
   $("statTasks").textContent = tasks.filter(t => t.status !== "done").length;
   $("statDrafts").textContent = loadDrafts().length;
+  const perCat = {};
+  allPosts.forEach(p => { const c = p.category || "General"; perCat[c] = (perCat[c] || 0) + 1; });
+  $("statCats").textContent = Object.keys(perCat).length;
+  // Category breakdown pills on the dashboard (click = filter).
+  const breakdown = $("catBreakdown");
+  breakdown.innerHTML = Object.keys(perCat).sort((a, b) => perCat[b] - perCat[a]).map(c =>
+    '<button type="button" class="cat-pill" data-cat="' + esc(c) + '">' + esc(c) + ' <b>' + perCat[c] + '</b></button>'
+  ).join("");
+  breakdown.querySelectorAll(".cat-pill").forEach(b => b.addEventListener("click", () => {
+    setCategory(b.dataset.cat);
+    $("blog").scrollIntoView({ behavior: "smooth" });
+  }));
+  // Per-category counts on the three dashboard cards.
+  document.querySelectorAll("[data-cat-count]").forEach(el => {
+    el.textContent = perCat[el.dataset.catCount] || 0;
+  });
+}
+
+/* ---------------- hero typing + matrix rain ---------------- */
+const HERO_LINES = [
+  "root@vinay-vault:~# ./learn --forever",
+  "Personal Cybersecurity & Networking Knowledge Hub",
+  "Palo Alto // NAC // SOC // Cloud Security"
+];
+function startTyping() {
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    $("typedTitle").textContent = HERO_LINES[1];
+    return;
+  }
+  const el = $("typedTitle");
+  let line = 0, ch = 0, deleting = false;
+  const tick = () => {
+    const text = HERO_LINES[line];
+    el.textContent = text.slice(0, ch);
+    if (!deleting) {
+      ch++;
+      if (ch > text.length) { deleting = true; setTimeout(tick, 1600); return; }
+      setTimeout(tick, text.length > 40 ? 28 : 55);
+    } else {
+      ch -= 3;
+      if (ch <= 0) { ch = 0; deleting = false; line = (line + 1) % HERO_LINES.length; }
+      setTimeout(tick, 14);
+    }
+  };
+  tick();
+}
+function startMatrixRain() {
+  const canvas = $("matrixRain");
+  if (!canvas || !canvas.getContext) return;
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const ctx = canvas.getContext("2d");
+  const chars = "01<>/\\#$%&*+=アイウエオカキクケコサシスセソ0123456789ABCDEF";
+  let cols = 0, drops = [];
+  const resize = () => {
+    const r = canvas.parentElement.getBoundingClientRect();
+    canvas.width = Math.max(320, Math.floor(r.width));
+    canvas.height = Math.max(320, Math.floor(r.height));
+    cols = Math.floor(canvas.width / 18);
+    drops = Array.from({ length: cols }, () => Math.floor(Math.random() * -40));
+  };
+  resize();
+  window.addEventListener("resize", resize);
+  let last = 0;
+  const draw = ts => {
+    if (ts - last > 66) { // ~15 fps — light on CPU
+      last = ts;
+      ctx.fillStyle = "rgba(2, 5, 3, 0.14)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.font = "15px monospace";
+      for (let i = 0; i < drops.length; i++) {
+        const ch = chars[Math.floor(Math.random() * chars.length)];
+        ctx.fillStyle = Math.random() > 0.975 ? "#7dffa0" : "#00c832";
+        ctx.fillText(ch, i * 18, drops[i] * 18);
+        if (drops[i] * 18 > canvas.height && Math.random() > 0.98) drops[i] = 0;
+        drops[i]++;
+      }
+    }
+    if (!document.hidden) requestAnimationFrame(draw);
+    else setTimeout(() => requestAnimationFrame(draw), 500);
+  };
+  requestAnimationFrame(draw);
+}
+
+/* ---------------- command palette (Ctrl+K) ---------------- */
+const PALETTE_COMMANDS = [
+  { tag: "go", label: "Go to Dashboard", run: () => scrollToId("dashboard") },
+  { tag: "go", label: "Go to Knowledge Base", run: () => scrollToId("blog") },
+  { tag: "go", label: "Go to Write a Post", run: () => scrollToId("write") },
+  { tag: "go", label: "Go to Tasks", run: () => scrollToId("tasks") },
+  { tag: "go", label: "Go to Cyber Lab", run: () => scrollToId("lab") },
+  { tag: "go", label: "Go to Portfolio", run: () => scrollToId("portfolio") },
+  { tag: "new", label: "New Intel — capture a concept to the vault", run: () => { scrollToId("quick-capture"); setTimeout(() => $("qcTitle").focus(), 400); } },
+  { tag: "new", label: "New Task", run: () => { scrollToId("tasks"); setTimeout(() => $("taskTitle").focus(), 400); } },
+  { tag: "new", label: "New Draft (long-form editor)", run: () => { scrollToId("write"); setTimeout(() => $("postTitle").focus(), 400); } },
+  { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
+  { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
+  { tag: "filter", label: "Show all notes", run: () => { setCategory("All"); scrollToId("blog"); } }
+];
+function scrollToId(id) {
+  const el = $(id);
+  if (el) el.scrollIntoView({ behavior: "smooth" });
+}
+let paletteSelected = 0;
+let paletteItems = [];
+function openPalette() {
+  $("paletteOverlay").hidden = false;
+  $("paletteInput").value = "";
+  renderPalette("");
+  setTimeout(() => $("paletteInput").focus(), 30);
+}
+function closePalette() { $("paletteOverlay").hidden = true; }
+function paletteMatches(query) {
+  const q = query.trim().toLowerCase();
+  const noteItems = allPosts
+    .filter(p => !q || (p.title + " " + (p.content || "") + " " + (p.category || "")).toLowerCase().includes(q))
+    .slice(0, 8)
+    .map(p => ({ tag: "note", label: (p.title || "Untitled") + " — " + (p.category || "General"), run: () => { setCategory("All"); openReader(Number(p.id)); } }));
+  const cmdItems = PALETTE_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.tag.includes(q));
+  return cmdItems.concat(noteItems);
+}
+function renderPalette(query) {
+  paletteItems = paletteMatches(query);
+  paletteSelected = 0;
+  const list = $("paletteList");
+  if (!paletteItems.length) {
+    list.innerHTML = '<li class="empty">[!] no match — try "new", "export", or a note title</li>';
+    return;
+  }
+  list.innerHTML = paletteItems.map((item, i) =>
+    '<li data-i="' + i + '" class="' + (i === paletteSelected ? "selected" : "") + '"><span>' + esc(item.label) + '</span><span class="cmd-tag">' + esc(item.tag) + '</span></li>'
+  ).join("");
+  list.querySelectorAll("li[data-i]").forEach(li => li.addEventListener("click", () => {
+    paletteSelected = Number(li.dataset.i);
+    runPaletteSelection();
+  }));
+}
+function runPaletteSelection() {
+  const item = paletteItems[paletteSelected];
+  if (!item) return;
+  closePalette();
+  item.run();
+  logActivity("[>] palette: " + item.label);
+}
+function initPalette() {
+  $("paletteBtn").addEventListener("click", openPalette);
+  $("paletteOverlay").addEventListener("click", e => { if (e.target === $("paletteOverlay")) closePalette(); });
+  $("paletteInput").addEventListener("input", e => renderPalette(e.target.value));
+  $("paletteInput").addEventListener("keydown", e => {
+    if (e.key === "ArrowDown") { e.preventDefault(); paletteSelected = Math.min(paletteSelected + 1, paletteItems.length - 1); renderPaletteKeepSelection(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); paletteSelected = Math.max(paletteSelected - 1, 0); renderPaletteKeepSelection(); }
+    else if (e.key === "Enter") { e.preventDefault(); runPaletteSelection(); }
+    else if (e.key === "Escape") { closePalette(); }
+  });
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      $("paletteOverlay").hidden ? openPalette() : closePalette();
+    } else if (e.key === "Escape" && !$("paletteOverlay").hidden) {
+      closePalette();
+    }
+  });
+}
+function renderPaletteKeepSelection() {
+  const q = $("paletteInput").value;
+  const items = paletteItems;
+  const list = $("paletteList");
+  list.innerHTML = items.map((item, i) =>
+    '<li data-i="' + i + '" class="' + (i === paletteSelected ? "selected" : "") + '"><span>' + esc(item.label) + '</span><span class="cmd-tag">' + esc(item.tag) + '</span></li>'
+  ).join("");
+  list.querySelectorAll("li[data-i]").forEach(li => li.addEventListener("click", () => {
+    paletteSelected = Number(li.dataset.i);
+    runPaletteSelection();
+  }));
+  void q;
 }
 
 /* ---------------- init ---------------- */
@@ -383,6 +676,9 @@ document.addEventListener("DOMContentLoaded", () => {
   renderDrafts();
   renderTasks();
   updateStats();
+  startTyping();
+  startMatrixRain();
+  initPalette();
   $("postSearch").addEventListener("input", e => { postQuery = e.target.value.trim().toLowerCase(); renderPosts(); });
   $("readerBack").addEventListener("click", closeReader);
   $("postForm").addEventListener("submit", publishPost);
@@ -390,6 +686,14 @@ document.addEventListener("DOMContentLoaded", () => {
   $("clearEditorBtn").addEventListener("click", () => {
     $("postTitle").value = ""; $("postBody").value = ""; setPostStatus("");
   });
+  $("quickCaptureForm").addEventListener("submit", quickCapture);
+  $("qcDraftBtn").addEventListener("click", quickCaptureDraft);
+  $("qcClearBtn").addEventListener("click", () => {
+    $("qcTitle").value = ""; $("qcBody").value = ""; $("qcStatus").textContent = ""; $("qcStatus").classList.remove("error");
+  });
+  $("exportJsonBtn").addEventListener("click", exportNotesJSON);
+  $("exportMdBtn").addEventListener("click", exportNotesMD);
+  $("copyMdBtn").addEventListener("click", copyCurrentAsMarkdown);
   $("taskForm").addEventListener("submit", addTask);
   ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id =>
     $(id).addEventListener("input", renderTasks));

@@ -3,104 +3,161 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Vinay Vault | CyberOps Knowledge Hub</title>
-<meta name="description" content="Vinay Bandaru's private personal blog and CyberOps knowledge hub — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes." />
+<title>Vinay Vault // CyberOps Knowledge Hub</title>
+<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, stored in Supabase." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-<nav class="navbar">
-  <div class="logo">&#9889; Vinay Vault</div>
-  <div class="nav-links">
-    <a href="#dashboard">Dashboard</a>
-    <a href="#blog">Knowledge Base</a>
-    <a href="#write">Write</a>
-    <a href="#tasks">Tasks</a>
-    <a href="#lab">Cyber Lab</a>
-    <a href="#portfolio">Portfolio</a>
-  </div>
-</nav>
+<!-- CRT scanlines + vignette overlay -->
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="navbar">
+  <div class="logo"><span class="logo-glyph">[&gt;_]</span> VINAY<span class="logo-accent">_VAULT</span><span class="cursor" aria-hidden="true">&#9608;</span></div>
+  <nav class="nav-links" aria-label="Main navigation">
+    <a href="#dashboard">~/dashboard</a>
+    <a href="#blog">~/knowledge-base</a>
+    <a href="#write">~/write</a>
+    <a href="#tasks">~/tasks</a>
+    <a href="#lab">~/cyber-lab</a>
+    <a href="#portfolio">~/portfolio</a>
+  </nav>
+  <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
+</header>
 
 <!-- ======================= DASHBOARD / HERO ======================= -->
 <section class="hero" id="dashboard">
+  <canvas id="matrixRain" aria-hidden="true"></canvas>
   <div class="hero-text">
-    <p class="badge">CyberOps &bull; Networking &bull; Security</p>
-    <h1>Personal Cybersecurity &amp; Networking Knowledge Hub</h1>
-    <p>A private digital vault for notes, SOC investigations, firewall configs, network troubleshooting, lab exercises, and security research. Written by Vinay Bandaru, Senior Network Security Engineer &mdash; Palo Alto &amp; Cloud Security, CCNP &amp; CEH.</p>
+    <p class="badge"><span class="dot-live"></span> root@vinay-vault:~# <span class="badge-dim">private // encrypted // eyes-only</span></p>
+    <h1><span id="typedTitle"></span><span class="cursor" aria-hidden="true">&#9608;</span></h1>
+    <p class="hero-sub">A private digital vault for firewall concepts, SOC investigations, SIEM use cases, network troubleshooting, lab exercises and security research. Written by <strong>Vinay Bandaru</strong> — Senior Network Security Engineer, Palo Alto &amp; Cloud Security, CCNP &amp; CEH.</p>
     <div class="hero-buttons">
-      <a href="#blog" class="btn primary">Explore Knowledge Base</a>
-      <a href="#write" class="btn secondary">Write a Post</a>
+      <a href="#quick-capture" class="btn primary glitch-btn">+ NEW INTEL</a>
+      <a href="#blog" class="btn secondary">Browse Knowledge Base</a>
       <a href="#tasks" class="btn secondary">View Tasks</a>
     </div>
-    <div class="hero-stats">
-      <div class="stat"><strong id="statPosts">0</strong><span>Published posts</span></div>
-      <div class="stat"><strong id="statTasks">0</strong><span>Open tasks</span></div>
-      <div class="stat"><strong id="statDrafts">0</strong><span>Drafts</span></div>
+    <p class="shortcut-hint">Press <kbd>Ctrl</kbd>+<kbd>K</kbd> anywhere to open the command palette — jump, search, capture, export.</p>
+    <div class="hero-stats" id="vaultStats">
+      <div class="stat"><strong id="statPosts">0</strong><span>notes in vault</span></div>
+      <div class="stat"><strong id="statTasks">0</strong><span>open tasks</span></div>
+      <div class="stat"><strong id="statDrafts">0</strong><span>drafts (local)</span></div>
+      <div class="stat"><strong id="statCats">0</strong><span>categories used</span></div>
+    </div>
+    <div class="cat-breakdown" id="catBreakdown" aria-label="Notes per category"></div>
+  </div>
+
+  <div class="hero-card terminal-panel">
+    <div class="term-bar"><span class="term-dot red"></span><span class="term-dot amber"></span><span class="term-dot green"></span><span class="term-title">vinay@vault: ~/status</span></div>
+    <div class="status-line ok"><span class="status-glyph">&#9679;</span> Network Monitoring <span class="status-val">ACTIVE</span></div>
+    <div class="status-line ok"><span class="status-glyph">&#9679;</span> SOC Notes Sync <span class="status-val">SUPABASE</span></div>
+    <div class="status-line ok"><span class="status-glyph">&#9679;</span> Threat Intel <span class="status-val">READY</span></div>
+    <div class="status-line"><span class="status-glyph">&gt;</span> <span id="heroNextTask">No open tasks — you are all caught up.</span></div>
+    <div class="syslog" aria-live="polite">
+      <p class="syslog-label">// ACTIVITY LOG</p>
+      <p id="activityLog" class="syslog-line">$ vault online — awaiting input_</p>
     </div>
   </div>
-  <div class="hero-card">
-    <h3>Live Security Dashboard</h3>
-    <div class="status green">&#9679; Network Monitoring Active</div>
-    <div class="status blue">&#9679; SOC Notes Synced</div>
-    <div class="status purple">&#9679; Threat Intel Ready</div>
-    <p class="hero-card-note" id="heroNextTask">No open tasks &mdash; you are all caught up.</p>
-  </div>
+</section>
+
+<!-- ======================= QUICK CAPTURE ======================= -->
+<section class="section capture-section" id="quick-capture">
+  <h2><span class="prompt">&gt;_</span> NEW INTEL <span class="section-tag">// quick capture</span></h2>
+  <p class="section-subtitle">Learned something — a firewall concept, a CLI trick, a detection idea? Drop it here. One click saves it straight to the Supabase vault, where it lives for years and shows up in the Knowledge Base instantly. No draft, no detour.</p>
+  <form id="quickCaptureForm" class="capture-box">
+    <div class="capture-row">
+      <div class="capture-field grow">
+        <label for="qcTitle">TITLE <span class="hint">// e.g. Palo Alto: zone-based policy order</span></label>
+        <input type="text" id="qcTitle" placeholder="What did you just learn?" maxlength="200" required />
+      </div>
+      <div class="capture-field">
+        <label for="qcCategory">CATEGORY</label>
+        <select id="qcCategory"></select>
+      </div>
+    </div>
+    <label for="qcBody">CONCEPT <span class="hint">// the full concept — headings with #, bullets with -, blank lines = new paragraphs</span></label>
+    <textarea id="qcBody" placeholder="Type the concept here...&#10;&#10;# Firewall concept&#10;- point one&#10;- point two" rows="7" required></textarea>
+    <div class="editor-actions">
+      <button type="submit" id="qcSaveBtn" class="btn primary big">[+] SAVE TO VAULT</button>
+      <button type="button" id="qcDraftBtn" class="btn secondary">Save as Draft (local)</button>
+      <button type="button" id="qcClearBtn" class="btn ghost">Clear</button>
+    </div>
+    <p class="form-status" id="qcStatus" aria-live="polite"></p>
+  </form>
 </section>
 
 <section class="cards">
   <div class="card">
     <h2>&#128737;&#65039; SOC Notes</h2>
     <p>Incident response, SIEM use cases, alerts, investigations, and detection rules.</p>
+    <p class="card-count"><span data-cat-count="SOC Investigations">0</span> notes</p>
   </div>
   <div class="card">
     <h2>&#127760; Networking</h2>
     <p>Network diagrams, troubleshooting guides, routing, switching, and firewall notes.</p>
+    <p class="card-count"><span data-cat-count="Networking">0</span> notes</p>
   </div>
   <div class="card">
     <h2>&#9729;&#65039; Cloud Security</h2>
     <p>Cloud infrastructure security, access control, monitoring, and automation.</p>
+    <p class="card-count"><span data-cat-count="Cloud Security">0</span> notes</p>
   </div>
 </section>
 
 <!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
 <section class="section" id="blog">
-  <h2>Technical Blog &amp; Knowledge Base</h2>
-  <p class="section-subtitle">Organize daily learning, technical articles, and documentation. Pick a tab to segregate notes by topic, or search across everything.</p>
+  <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// the vault</span></h2>
+  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to read the full note.</p>
 
   <div class="search-row">
-    <input type="search" id="postSearch" placeholder="Search posts by title or content&hellip;" aria-label="Search posts" />
+    <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
   </div>
 
   <div class="tabs" id="categoryTabs" role="tablist" aria-label="Post categories"></div>
 
   <div class="grid category-grid" id="categoryGrid"></div>
 
+  <div class="vault-toolbar">
+    <span class="vault-count" id="vaultCount"></span>
+    <span class="vault-toolbar-actions">
+      <button type="button" class="btn ghost small" id="exportJsonBtn" title="Download all notes as JSON">⬇ EXPORT .JSON</button>
+      <button type="button" class="btn ghost small" id="exportMdBtn" title="Download all notes as Markdown">⬇ EXPORT .MD</button>
+    </span>
+  </div>
+
   <div id="postsGrid" class="posts-grid"></div>
-  <p class="empty-state" id="postsEmpty" hidden>No posts in this category yet. Write the first one below.</p>
-  <p class="empty-state error" id="postsError" hidden>Could not load posts from Supabase. Check your connection and refresh &mdash; drafts saved on this device are still available below.</p>
+  <p class="empty-state" id="postsEmpty" hidden>[!] No notes in this category yet. Capture the first one above.</p>
+  <p class="empty-state error" id="postsError" hidden>[!] Could not load notes from Supabase. Check your connection and refresh — drafts saved on this device are still available below.</p>
 
   <!-- Reader view -->
   <article id="reader" class="reader" hidden>
-    <button class="btn secondary small" id="readerBack">&larr; Back to all posts</button>
+    <button class="btn secondary small" id="readerBack">&larr; Back to all notes</button>
     <p class="reader-meta"><span id="readerCategory"></span> &bull; <span id="readerDate"></span> &bull; <span id="readerTime"></span></p>
     <h3 id="readerTitle"></h3>
     <div id="readerBody" class="reader-body"></div>
+    <div class="reader-actions">
+      <button type="button" class="btn secondary small" id="copyMdBtn">⧉ Copy as Markdown</button>
+      <span class="form-status inline" id="readerStatus" aria-live="polite"></span>
+    </div>
   </article>
 </section>
 
 <!-- ======================= WRITE A POST ======================= -->
 <section class="section write-section" id="write">
-  <h2>Write a Post</h2>
-  <p class="section-subtitle">Save a draft on this device, or publish it to your Supabase notes so it appears in the Knowledge Base.</p>
+  <h2><span class="prompt">&gt;_</span> WRITE A POST <span class="section-tag">// long-form editor</span></h2>
+  <p class="section-subtitle">For longer write-ups. Same vault, same Supabase — <strong>Publish</strong> inserts it into the <code>notes</code> table, <strong>Save Draft</strong> keeps it on this device only. For a fast concept, use NEW INTEL above instead.</p>
   <form id="postForm" class="editor">
     <label for="postTitle">Title</label>
     <input type="text" id="postTitle" placeholder="e.g. Palo Alto Panorama: pushing a policy that actually sticks" maxlength="200" required />
     <label for="postCategory">Category</label>
     <select id="postCategory"></select>
-    <label for="postBody">Body <span class="hint">(plain text &mdash; blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
-    <textarea id="postBody" placeholder="Write what you learned&hellip;" rows="12" required></textarea>
+    <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
+    <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
     <div class="editor-actions">
       <button type="button" id="saveDraftBtn" class="btn secondary">Save Draft</button>
-      <button type="submit" id="publishBtn" class="btn primary">Publish</button>
+      <button type="submit" id="publishBtn" class="btn primary">Publish to Vault</button>
       <button type="button" id="clearEditorBtn" class="btn ghost">Clear</button>
     </div>
     <p class="form-status" id="postStatus" aria-live="polite"></p>
@@ -113,18 +170,18 @@
 
 <!-- ======================= TASKS & NEXT TASKS ======================= -->
 <section class="section" id="tasks">
-  <h2>Tasks &amp; Next Tasks</h2>
-  <p class="section-subtitle">What still needs doing for the blog and the lab. Tasks are stored on this device only &mdash; there is no tasks table in Supabase yet.</p>
+  <h2><span class="prompt">&gt;_</span> TASKS &amp; NEXT TASKS <span class="section-tag">// ops queue</span></h2>
+  <p class="section-subtitle">What still needs doing for the blog and the lab. Tasks are stored on this device only — there is no tasks table in Supabase yet.</p>
 
   <div id="nextUp" class="next-up" hidden>
-    <p class="next-up-label">Next up</p>
+    <p class="next-up-label">▸ Next up</p>
     <h3 id="nextUpTitle"></h3>
     <p id="nextUpMeta"></p>
   </div>
-  <p class="empty-state success" id="tasksAllDone">No open tasks &mdash; all caught up.</p>
+  <p class="empty-state success" id="tasksAllDone">No open tasks — all caught up.</p>
 
   <form id="taskForm" class="task-form">
-    <input type="text" id="taskTitle" placeholder="New task &mdash; e.g. Write up the NAC / 802.1X lab notes" maxlength="200" required aria-label="Task title" />
+    <input type="text" id="taskTitle" placeholder="New task — e.g. Write up the NAC / 802.1X lab notes" maxlength="200" required aria-label="Task title" />
     <input type="text" id="taskNotes" placeholder="Notes (optional)" maxlength="500" aria-label="Task notes" />
     <select id="taskCategory" aria-label="Task category"></select>
     <select id="taskPriority" aria-label="Task priority">
@@ -137,7 +194,7 @@
   </form>
 
   <div class="task-filters">
-    <input type="search" id="taskSearch" placeholder="Search tasks&hellip;" aria-label="Search tasks" />
+    <input type="search" id="taskSearch" placeholder="Search tasks..." aria-label="Search tasks" />
     <select id="taskFilterCategory" aria-label="Filter tasks by category"></select>
     <select id="taskFilterStatus" aria-label="Filter tasks by status">
       <option value="all">All statuses</option>
@@ -165,13 +222,15 @@
 
 <!-- ======================= CYBER LAB ======================= -->
 <section class="section" id="lab">
-  <h2>Cybersecurity Lab Repository</h2>
+  <h2><span class="prompt">&gt;_</span> CYBER LAB <span class="section-tag">// repository</span></h2>
   <div class="lab-layout">
     <div class="terminal">
+      <div class="term-bar"><span class="term-dot red"></span><span class="term-dot amber"></span><span class="term-dot green"></span><span class="term-title">vinay@vault: ~/lab</span></div>
       <p><span>$</span> nmap scan completed</p>
       <p><span>$</span> firewall policy reviewed</p>
       <p><span>$</span> siem query saved</p>
       <p><span>$</span> incident report generated</p>
+      <p><span>$</span> <span class="cursor">&#9608;</span></p>
     </div>
     <div class="lab-info">
       <h3>Store and organize</h3>
@@ -189,7 +248,7 @@
 
 <!-- ======================= PORTFOLIO ======================= -->
 <section class="section" id="portfolio">
-  <h2>Professional Portfolio</h2>
+  <h2><span class="prompt">&gt;_</span> PORTFOLIO <span class="section-tag">// whoami</span></h2>
   <div class="portfolio">
     <div class="portfolio-card">Projects</div>
     <div class="portfolio-card">Security Implementations</div>
@@ -197,25 +256,34 @@
     <div class="portfolio-card">Certifications</div>
   </div>
   <div class="portfolio-detail">
-    <p><strong>Vinay Bandaru</strong> &mdash; Senior Network Security Engineer, Palo Alto &amp; Cloud Security. 10+ years in networking and network security. Currently Senior Network Engineer at DRJTBC.</p>
-    <p>Certifications: <strong>CCNP</strong> (CSCO14660536, Jun 2024 &ndash; Jun 2027) &bull; <strong>CEH</strong> (ECC7392805461, Jan 2024 &ndash; Jan 2027).</p>
-    <p>Experience: DRJTBC (2024&ndash;present) &bull; Meta (2023&ndash;2024) &bull; Optum (2022&ndash;2023) &bull; Fannie Mae (2021&ndash;2022) &bull; Cisco (2020&ndash;2021).</p>
+    <p><strong>Vinay Bandaru</strong> — Senior Network Security Engineer, Palo Alto &amp; Cloud Security. 10+ years in networking and network security. Currently Senior Network Engineer at DRJTBC.</p>
+    <p>Certifications: <strong>CCNP</strong> (CSCO14660536, Jun 2024 – Jun 2027) &bull; <strong>CEH</strong> (ECC7392805461, Jan 2024 – Jan 2027).</p>
+    <p>Experience: DRJTBC (2024–present) &bull; Meta (2023–2024) &bull; Optum (2022–2023) &bull; Fannie Mae (2021–2022) &bull; Cisco (2020–2021).</p>
   </div>
 </section>
 
 <!-- ======================= QUICK PRIVATE NOTE ======================= -->
 <section class="note-section">
-  <h2>Quick Private Note</h2>
+  <h2><span class="prompt">&gt;_</span> QUICK PRIVATE NOTE <span class="section-tag">// supabase / general</span></h2>
   <p class="section-subtitle">Saved straight to Supabase as a General note, same as before.</p>
-  <textarea id="noteInput" placeholder="Write today&rsquo;s learning or security note..."></textarea>
+  <textarea id="noteInput" placeholder="Write today's learning or security note..."></textarea>
   <button onclick="saveNote()">Save Note</button>
   <ul id="notesList"></ul>
 </section>
 
 <footer>
-  <p>&copy; 2026 Vinay Vault &mdash; Personal CyberOps Knowledge Hub</p>
-  <p class="footer-note">Private site &mdash; protected by Cloudflare Access. Posts are stored in Supabase; drafts and tasks are stored on this device.</p>
+  <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
+  <p class="footer-note">Private site — protected by Cloudflare Access. Notes are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
 </footer>
+
+<!-- ======================= COMMAND PALETTE ======================= -->
+<div class="palette-overlay" id="paletteOverlay" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette-input-row"><span class="prompt">&gt;_</span><input type="text" id="paletteInput" placeholder="type a command or search the vault..." autocomplete="off" aria-label="Command palette input" /><kbd>ESC</kbd></div>
+    <ul class="palette-list" id="paletteList"></ul>
+    <p class="palette-hint">↑↓ navigate &nbsp;·&nbsp; Enter run &nbsp;·&nbsp; Esc close &nbsp;·&nbsp; commands: go, new, export, copy</p>
+  </div>
+</div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="script.js"></script>
