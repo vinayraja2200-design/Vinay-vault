@@ -639,6 +639,7 @@ function runPaletteSelection() {
 }
 function initPalette() {
   $("paletteBtn").addEventListener("click", openPalette);
+  $("paletteClose").addEventListener("click", closePalette);
   $("paletteOverlay").addEventListener("click", e => { if (e.target === $("paletteOverlay")) closePalette(); });
   $("paletteInput").addEventListener("input", e => renderPalette(e.target.value));
   $("paletteInput").addEventListener("keydown", e => {
