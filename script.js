@@ -200,6 +200,9 @@ async function fetchPosts() {
   if (error) { console.error(error); $("postsError").hidden = false; logActivity("[!] vault sync failed — " + (error.message || "supabase error")); return; }
   $("postsError").hidden = true;
   allPosts = Array.isArray(data) ? data : [];
+  // The synced lock row is vault infrastructure, not a note: strip it here
+  // so it never reaches any list, search, stats, export or detail view.
+  allPosts = allPosts.filter(p => !isLockRow(p));
   renderPosts();
   renderNotesList();
   renderMapsList();
@@ -342,7 +345,7 @@ function detailUrl(id) {
 function openDetail(id, opts) {
   opts = opts || {};
   const row = allPosts.find(x => Number(x.id) === id);
-  if (!row || isTombstoneRow(row)) {
+  if (!row || isTombstoneRow(row) || isLockRow(row)) {
     if (!opts.fromHash) logActivity("[!] note #" + id + " not found in the vault");
     return false;
   }
@@ -1327,6 +1330,9 @@ const LOCK_MAX_ATTEMPTS = 5;
 const LOCKOUT_MS = 30000;
 const LOCK_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
 const LOCK_SESSION_MS = 60 * 60 * 1000;  // 1 hour — unlock once, no re-prompt
+const LOCK_SYNC_CATEGORY = "System";      // hidden notes-table category for the synced lock
+const LOCK_SYNC_TITLE = "__vinay_vault_lock__";
+const LOCK_SYNC_TIMEOUT_MS = 8000;        // never let a slow vault stall the lock screen
 
 /* ---------- small helpers ---------- */
 function lockB64Encode(bytes) {
@@ -1447,6 +1453,7 @@ async function lockEncryptConfig(userId, password, secretBytes) {
     saltEnc: lockB64Encode(saltEnc),
     iv: lockB64Encode(iv),
     ct: lockB64Encode(new Uint8Array(ct)),
+    updatedAt: Date.now(), // lets browsers agree on which setup is newest
   };
 }
 async function lockCheckPassword(password, cfg) {
@@ -1483,15 +1490,111 @@ let pendingSetup = null;     // { userId, password, secretBytes } during enrolme
 
 function isSiteLocked() { return siteLocked; }
 
+/* A stored config is valid only if it has the encrypted fields the login
+   flow needs. Extra fields (e.g. updatedAt) are tolerated. */
+function isValidLockConfig(o) {
+  return !!o && o.v === 1 && typeof o.userId === "string" && !!o.userId &&
+    typeof o.saltVer === "string" && !!o.saltVer &&
+    typeof o.verifier === "string" && !!o.verifier &&
+    typeof o.saltEnc === "string" && !!o.saltEnc &&
+    typeof o.iv === "string" && !!o.iv &&
+    typeof o.ct === "string" && !!o.ct;
+}
 function loadLockConfig() {
   try {
     const raw = localStorage.getItem(LOCK_KEY);
     if (!raw) return null;
     const cfg = JSON.parse(raw);
-    return cfg && cfg.v === 1 && cfg.userId && cfg.ct ? cfg : null;
+    return isValidLockConfig(cfg) ? cfg : null;
   } catch (e) { return null; }
 }
 function saveLockConfig(cfg) { localStorage.setItem(LOCK_KEY, JSON.stringify(cfg)); }
+
+/* ---------- one login, every browser: sync the encrypted lock via Supabase --
+   The config is encrypted/hashed before it ever leaves the browser — only
+   {v, userId, saltVer, verifier, saltEnc, iv, ct, updatedAt} is stored,
+   never the password or the raw TOTP secret. It lives as a hidden row in
+   the notes table (category "System", title "__vinay_vault_lock__"); the
+   newest row wins, exactly like note versions. fetchPosts() strips it out
+   again, so it never appears anywhere in the UI. A reset writes a
+   tombstone {"v":1,"deleted":true} so every other browser sees "no lock"
+   too. Single user only — there is no user-adding anywhere. */
+function isLockRow(p) {
+  return (p.category || "") === LOCK_SYNC_CATEGORY && (p.title || "") === LOCK_SYNC_TITLE;
+}
+/* Parse a server lock row: a valid config, { deleted: true } for a
+   tombstone, or null when the row is not a lock row at all. */
+function parseLockRow(p) {
+  try {
+    const o = JSON.parse(p.content || "");
+    if (o && o.deleted === true) return { deleted: true };
+    return isValidLockConfig(o) ? o : null;
+  } catch (e) { return null; }
+}
+function withTimeout(promise, ms) {
+  return Promise.race([promise, new Promise(res => setTimeout(() => res(null), ms))]);
+}
+async function fetchServerLockRow() {
+  if (!supabaseClient) return null;
+  try {
+    const { data, error } = await supabaseClient
+      .from("notes").select("id,created_at,content")
+      .eq("category", LOCK_SYNC_CATEGORY).eq("title", LOCK_SYNC_TITLE)
+      .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1);
+    if (error || !data || !data.length) return null;
+    return data[0];
+  } catch (e) { return null; }
+}
+/* Fire-and-forget upload of the local (encrypted) config. Returns a promise
+   so callers/tests can await it; failures are swallowed — the local lock
+   always works even if the vault is unreachable. */
+function uploadLockConfig(cfg) {
+  try {
+    return insertNote(LOCK_SYNC_TITLE, JSON.stringify(cfg), LOCK_SYNC_CATEGORY).catch(() => null);
+  } catch (e) { return Promise.resolve(null); }
+}
+function uploadLockTombstone() {
+  try {
+    return insertNote(LOCK_SYNC_TITLE, JSON.stringify({ v: 1, deleted: true }), LOCK_SYNC_CATEGORY).catch(() => null);
+  } catch (e) { return Promise.resolve(null); }
+}
+/* Which config should this browser log in with, given its local one and the
+   newest server lock row (null = no row)? The newest setup wins: updatedAt
+   decides between two configs, and a tombstone newer than the local config
+   means the lock was wiped elsewhere. Returns { cfg, adopt, upload,
+   wipeLocal }. */
+function decideLockSync(localCfg, serverRow) {
+  const serverCfg = serverRow ? parseLockRow(serverRow) : null;
+  if (serverCfg && !serverCfg.deleted) {
+    const sTime = serverCfg.updatedAt || 0, lTime = (localCfg && localCfg.updatedAt) || 0;
+    if (!localCfg) return { cfg: serverCfg, adopt: true, upload: false, wipeLocal: false };
+    if (sTime > lTime) return { cfg: serverCfg, adopt: true, upload: false, wipeLocal: false };
+    if (lTime > sTime) return { cfg: localCfg, adopt: false, upload: true, wipeLocal: false };
+    return { cfg: localCfg, adopt: false, upload: false, wipeLocal: false };
+  }
+  if (serverCfg && serverCfg.deleted) {
+    if (!localCfg) return { cfg: null, adopt: false, upload: false, wipeLocal: false };
+    const tombAt = Date.parse(serverRow.created_at || "");
+    const tombNewer = isNaN(tombAt) || tombAt > (localCfg.updatedAt || 0);
+    if (tombNewer) return { cfg: null, adopt: false, upload: false, wipeLocal: true };
+    return { cfg: localCfg, adopt: false, upload: true, wipeLocal: false };
+  }
+  if (localCfg) return { cfg: localCfg, adopt: false, upload: true, wipeLocal: false };
+  return { cfg: null, adopt: false, upload: false, wipeLocal: false };
+}
+/* Pull the newest server lock row and reconcile it with the local config.
+   Returns the config this browser should log in with, or null → setup.
+   Never throws and never blocks on a slow vault (the fetch times out). */
+async function syncLockFromServer(localCfg) {
+  let serverRow = null;
+  try { serverRow = await withTimeout(fetchServerLockRow(), LOCK_SYNC_TIMEOUT_MS); }
+  catch (e) { serverRow = null; }
+  const d = decideLockSync(localCfg, serverRow);
+  if (d.wipeLocal) { try { localStorage.removeItem(LOCK_KEY); } catch (e) {} }
+  if (d.adopt && d.cfg) saveLockConfig(d.cfg);
+  if (d.upload && localCfg) uploadLockConfig(localCfg); // fire-and-forget
+  return d.cfg;
+}
 
 function hasValidRemember() {
   try {
@@ -1656,6 +1759,10 @@ async function onSetupFinish() {
   if (!ok) return setSetupStatus("That code didn't work — check the app and try the current code.", true);
   const cfg = await lockEncryptConfig(pendingSetup.userId, pendingSetup.password, pendingSetup.secretBytes);
   saveLockConfig(cfg);
+  // Sync the new lock so the same login works on his other browsers.
+  // Best-effort and time-boxed: the local lock works even if the vault
+  // is unreachable.
+  try { await withTimeout(uploadLockConfig(cfg), LOCK_SYNC_TIMEOUT_MS); } catch (e) {}
   pendingSetup = null;
   unlockSite(false);
 }
@@ -1718,6 +1825,8 @@ function onLockReset() {
     localStorage.removeItem(LOCK_SESSION_KEY);
     sessionStorage.removeItem(LOCK_SESSION_KEY); // legacy per-tab flag, if any
   } catch (e) {}
+  // Tell the other browsers too: the lock is gone everywhere now.
+  uploadLockTombstone(); // fire-and-forget — the local wipe already happened
   lockSecretBytes = null;
   pendingSetup = null;
   $("lockUserId").value = "";
@@ -1780,7 +1889,7 @@ function bindLockHandlers() {
 }
 
 /* ---------- entry point: gate the whole app behind the lock ---------- */
-function initLock() {
+async function initLock() {
   const lockBtn = $("lockNowBtn");
   if (lockBtn) lockBtn.addEventListener("click", lockNow);
   bindLockHandlers();
@@ -1802,7 +1911,13 @@ function initLock() {
     return;
   }
 
-  const cfg = loadLockConfig();
+  // One login everywhere: if this browser has no lock, pull the encrypted
+  // config from the vault so it shows login instead of setup. If this
+  // browser has a lock the vault doesn't know about, push it up for the
+  // other browsers. A slow or unreachable vault falls back to local-only.
+  let cfg = loadLockConfig();
+  try { cfg = await syncLockFromServer(cfg); } catch (e) { /* local-only */ }
+
   showLockOverlay();
   if (cfg) {
     showLockPanel("login");

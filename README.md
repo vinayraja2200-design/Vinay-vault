@@ -61,7 +61,9 @@ secret in the browser and shows it as a **QR code** (scan it in Microsoft
 Authenticator: add an account → Other account) and as plain text for
 manual entry. He types the 6-digit code the app shows to confirm
 enrolment; only then is the lock saved. Nothing is hard-coded — there is
-no default User ID, password or secret anywhere in the code.
+no default User ID, password or secret anywhere in the code. The setup
+screen says plainly that this browser hasn't been set up yet (first-time
+setup, not sign-in), so it is never mistaken for the login screen.
 
 **Everyday login (two steps):** (1) User ID + password. (2) The 6-digit
 code from Microsoft Authenticator — six single-digit boxes with
@@ -81,6 +83,24 @@ A **🔒 LOCK** button in the header locks the vault again immediately
 `#note-<id>` / `#map-<id>` in the URL opens that note or map, exactly as
 before.
 
+**One login, every browser:** set the lock up once and the **login**
+screen (User ID + password, then the 6-digit code) appears on all his
+browsers and devices — no more first-time setup on each new browser. The
+encrypted lock config is synced through the vault itself: it is stored as
+a hidden row in the Supabase `notes` table (category `System`, title
+`__vinay_vault_lock__`, content = the config as JSON); the newest row
+wins, exactly like note versions. On load, a browser with no local lock
+pulls that row down and shows login; a browser with a lock the vault
+doesn't know about yet pushes its config up; the newest setup wins if two
+browsers disagree (compared by an `updatedAt` stamp on the config). If
+the vault is unreachable the browser just falls back to its local lock.
+The row is stripped out right after fetching, so it never appears in any
+note list, search, stats, export, or detail view — and a
+`#note-<id>` link to it opens nothing. The 1-hour session and the 30-day
+remember token stay per-browser (each device still times out on its own).
+Only the encrypted config is ever synced — never the password or the raw
+authenticator secret. Single user only: there is no user-adding anywhere.
+
 **Opening things — always a new tab:** every item opens as its own page
 in a new browser tab — notes, maps, images, palette results. Nothing
 opens inline on the main page any more: no "Open here", no "Open / Edit",
@@ -90,17 +110,20 @@ inline for fast capture.
 
 **Forgot / reset lock:** a "Forgot / reset lock" link on the login screen
 asks you to type **RESET**; that wipes the lock config (and any remembered
-device) from this browser. There is no recovery — after a reset you set
-the lock up again from scratch and **re-scan the new QR code in Microsoft
-Authenticator** (the old account entry in the app stops working, because
-the secret is new).
+device) from this browser **and** writes a tombstone row to the vault, so
+every other browser sees "no lock" and shows setup too. There is no
+recovery — after a reset you set the lock up again from scratch and
+**re-scan the new QR code in Microsoft Authenticator** (the old account
+entry in the app stops working, because the secret is new).
 
 **How it is stored (all client-side, WebCrypto only):** the password is
 never stored. It is run through PBKDF2 (SHA-256, 100,000 iterations, a
 random 16-byte salt) to produce a verifier hash (stored with its own
 salt) and, with a different salt, an AES-GCM key that encrypts the TOTP
 secret (only ciphertext + IV are stored, in localStorage under
-`vv_lock_v1`). TOTP is RFC 6238: HMAC-SHA-1, 30-second steps, 6 digits,
+`vv_lock_v1`, and the same encrypted config is what gets synced to the
+vault — see "One login, every browser" above). TOTP is RFC 6238:
+HMAC-SHA-1, 30-second steps, 6 digits,
 current step ±1 accepted for clock skew. The QR code is drawn by a small
 self-contained encoder in `qr.js` (byte mode, error-correction level
 M, versions 1–10, best of the 8 masks by the spec penalty rules) — no

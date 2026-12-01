@@ -453,12 +453,12 @@ try {
   <div class="lock-box">
     <p class="lock-glyph" aria-hidden="true">[&gt;_]</p>
     <h2 class="lock-title">VINAY_VAULT — LOCKED</h2>
-    <p class="lock-sub">This vault is locked. Sign in with your User ID and password, then enter the 6-digit code from Microsoft Authenticator.</p>
+    <p class="lock-sub">This vault is locked. Your User ID and password, then the 6-digit code from Microsoft Authenticator, open it on any of your browsers.</p>
 
     <!-- FIRST-RUN SETUP -->
     <div id="lockSetup" hidden>
       <p class="panel-title">// FIRST-TIME SETUP — CREATE YOUR LOCK</p>
-      <p class="hint">Pick a User ID and password for this vault, then scan the QR code with Microsoft Authenticator. Nothing is stored anywhere except in this browser.</p>
+      <p class="hint">This browser hasn't been set up yet — this is first-time setup, not sign-in. Pick a User ID and password, then scan the QR code with Microsoft Authenticator. Once it's set up, the same login works on your other browsers too — only the encrypted lock is saved, never your password or authenticator secret.</p>
       <label for="setupUserId">USER ID</label>
       <input type="text" id="setupUserId" autocomplete="username" placeholder="e.g. vinay" maxlength="64" />
       <label for="setupPassword">PASSWORD <span class="hint">// at least 8 characters</span></label>
@@ -506,7 +506,7 @@ try {
       <p class="form-status" id="lockStatus" aria-live="polite"></p>
       <p class="lock-reset-line"><button type="button" class="link-btn danger" id="lockResetLink">Forgot / reset lock</button></p>
       <div id="lockReset" hidden>
-        <p class="hint">Resetting wipes the lock from this browser. You will have to set it up again and re-scan the QR code in Microsoft Authenticator. Type <strong>RESET</strong> to confirm.</p>
+        <p class="hint">Resetting wipes the lock everywhere — this browser and your other browsers. You will have to set it up again and re-scan the QR code in Microsoft Authenticator. Type <strong>RESET</strong> to confirm.</p>
         <label for="lockResetConfirm">TYPE RESET TO CONFIRM</label>
         <input type="text" id="lockResetConfirm" placeholder="RESET" maxlength="10" />
         <div class="editor-actions"><button type="button" id="lockResetBtn" class="btn ghost small danger-btn">Wipe lock &amp; start setup again</button></div>
