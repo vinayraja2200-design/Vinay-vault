@@ -93,7 +93,7 @@ salt) and, with a different salt, an AES-GCM key that encrypts the TOTP
 secret (only ciphertext + IV are stored, in localStorage under
 `vv_lock_v1`). TOTP is RFC 6238: HMAC-SHA-1, 30-second steps, 6 digits,
 current step ±1 accepted for clock skew. The QR code is drawn by a small
-self-contained encoder in `script.js` (byte mode, error-correction level
+self-contained encoder in `qr.js` (byte mode, error-correction level
 M, versions 1–10, best of the 8 masks by the spec penalty rules) — no
 CDN, no outside request; the site works behind Cloudflare Access with no
 outside requests except the ones it already made (Google Fonts, Supabase).
@@ -365,6 +365,19 @@ Deploy from the repo root with **no build step**: no build command, output
 directory is the repo root (`.`). Attach the custom domain `vinaybandaru.com`
 in Pages → Custom domains, and keep Cloudflare Access in front of it so the
 site stays private to Vinay only.
+
+**JavaScript is split into four files** (all plain classic scripts, loaded
+in this order from `index.html`): `qr.js` — the QR-code encoder;
+`maps.js` — the Network Maps topology builder; `tasks.js` — the Tasks
+board; `script.js` — everything else (vault, notes, lock/MFA, theme).
+They share plain globals, so each file calls the others' functions
+unchanged. The split is deliberate, not cosmetic: the single `script.js`
+grew to 120 KB and the Cloudflare Pages assets-upload endpoint refused it
+(HTTP 500, "error code: 1101", in both JSON and multipart upload forms,
+while 27–35 KB files uploaded fine). After the split every JS file is
+well under 100 KB (`script.js` ~83 KB, `maps.js` ~20 KB, `qr.js` ~13 KB,
+`tasks.js` ~7 KB). If you add a big feature, keep each file under 100 KB
+— split it into its own file the same way rather than growing `script.js`.
 
 ## Local preview
 

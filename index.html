@@ -515,6 +515,13 @@ try {
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<!-- Split JS: qr.js (QR encoder), maps.js (Network Maps), tasks.js (Tasks board)
+     load before script.js, which calls their plain-global functions.
+     Split because the single script.js (120 KB) exceeded the Cloudflare Pages
+     assets-upload size limit (HTTP 500, error code 1101). -->
+<script src="qr.js"></script>
+<script src="maps.js"></script>
+<script src="tasks.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
