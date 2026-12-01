@@ -45,6 +45,76 @@ cyan (`#00707f`) so text stays readable everywhere.
   them) and the **lightbox / palette overlays** (dimming layers). The
   matrix rain in the hero switches to deeper greens on the light theme.
 
+## Vault lock — User ID + password + Microsoft Authenticator (MFA)
+
+The whole site sits behind a lock screen. On every load — unless this tab
+is already unlocked or the device was remembered — the vault shows a lock
+screen first, and the site (notes, maps, images, tasks, palette) does not
+load until it is unlocked. The lock overlay sits above everything,
+including the command palette, and the lock screen follows the saved
+theme (dark or light).
+
+**First run (setup):** when no lock exists yet, the lock screen is a setup
+screen. Vinay creates his own **User ID** and **password** (minimum 8
+characters, typed twice). The site then generates a random 160-bit TOTP
+secret in the browser and shows it as a **QR code** (scan it in Microsoft
+Authenticator: add an account → Other account) and as plain text for
+manual entry. He types the 6-digit code the app shows to confirm
+enrolment; only then is the lock saved. Nothing is hard-coded — there is
+no default User ID, password or secret anywhere in the code.
+
+**Everyday login (two steps):** (1) User ID + password. (2) The 6-digit
+code from Microsoft Authenticator — six single-digit boxes with
+auto-advance (typing, backspace, arrow keys and paste all work). A wrong
+User ID, password or code all give the same generic "Incorrect details"
+message — the screen never says which one was wrong. After 5 failed
+attempts the lock screen locks out for 30 seconds.
+
+**Sessions:** a successful unlock sets a flag for that tab only
+(`sessionStorage`), so other tabs still need to log in. Ticking
+**"Remember this device for 30 days"** on the code step stores a random
+256-bit token in localStorage, valid 30 days; while it is valid the lock
+screen is skipped. A **🔒 LOCK** button in the header locks the vault
+again immediately (clears the tab session). Deep links keep working: after
+unlocking, `#note-<id>` / `#map-<id>` in the URL opens that note or map,
+exactly as before.
+
+**Forgot / reset lock:** a "Forgot / reset lock" link on the login screen
+asks you to type **RESET**; that wipes the lock config (and any remembered
+device) from this browser. There is no recovery — after a reset you set
+the lock up again from scratch and **re-scan the new QR code in Microsoft
+Authenticator** (the old account entry in the app stops working, because
+the secret is new).
+
+**How it is stored (all client-side, WebCrypto only):** the password is
+never stored. It is run through PBKDF2 (SHA-256, 100,000 iterations, a
+random 16-byte salt) to produce a verifier hash (stored with its own
+salt) and, with a different salt, an AES-GCM key that encrypts the TOTP
+secret (only ciphertext + IV are stored, in localStorage under
+`vv_lock_v1`). TOTP is RFC 6238: HMAC-SHA-1, 30-second steps, 6 digits,
+current step ±1 accepted for clock skew. The QR code is drawn by a small
+self-contained encoder in `script.js` (byte mode, error-correction level
+M, versions 1–10, best of the 8 masks by the spec penalty rules) — no
+CDN, no outside request; the site works behind Cloudflare Access with no
+outside requests except the ones it already made (Google Fonts, Supabase).
+The QR encoder was verified by decoding its output with two independent
+decoders (OpenCV and zxing-cpp) across versions 1–10, including real
+`otpauth://` URLs; TOTP was checked against the RFC 6238 test vectors in
+node, and PBKDF2 + AES-GCM round-trip / wrong-password rejection was
+tested the same way.
+
+**Honest limitation — read this:** this is a **client-side lock on a
+static site**. It keeps the vault closed on a shared screen or a borrowed
+browser, and it keeps the notes out of sight until the code is entered —
+but anyone who can read the site's files (or the browser's localStorage)
+can inspect how it works, and the encrypted secret lives in that same
+browser. The real perimeter keeping the site private from the internet is
+**Cloudflare Access, which stays in front of vinaybandaru.com** — that is
+what stops strangers reaching the site at all. True server-side
+verification of the password + code (Cloudflare Pages Functions or a
+Worker) is a possible later upgrade; until then, treat this lock as a
+second, local layer, not as the perimeter.
+
 ## Quick capture — the point of the site
 
 **NEW INTEL** sits right on the dashboard, front and centre: title + category
@@ -339,4 +409,11 @@ python3 -m http.server 8000
   comes from CSS variables, and the light overrides were reviewed by
   inspection). Verify them by hand after deploying: open a note in a new
   tab, delete and restore something, upload an image, and flip the theme
-  toggle and look at every section.
+  toggle and look at every section. The lock/MFA flow (setup, login,
+  wrong-code lockout, remember-me, reset) was likewise verified in node
+  (TOTP vectors, PBKDF2/AES-GCM round-trip and wrong-password rejection,
+  QR decoding with two independent decoders) and statically, not in a
+  real browser — hand-test it after deploying: do the first-run setup
+  with Microsoft Authenticator, log out with the 🔒 LOCK button, log back
+  in, try a wrong code five times to see the 30-second lockout, and check
+  the remembered-device skip in a fresh tab.

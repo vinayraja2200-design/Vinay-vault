@@ -1340,6 +1340,7 @@ function initPalette() {
     else if (e.key === "Escape") { closePalette(); }
   });
   document.addEventListener("keydown", e => {
+    if (isSiteLocked()) return; // palette stays behind the lock overlay
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       $("paletteOverlay").hidden ? openPalette() : closePalette();
@@ -1785,9 +1786,810 @@ function initTheme() {
   });
 }
 
+/* ================= LOCK + MICROSOFT AUTHENTICATOR MFA =================
+   Client-side lock for a static site. Everything here runs in the browser
+   with WebCrypto; nothing leaves the device and nothing is sent to any
+   server. The real perimeter keeping this site private from the internet
+   is Cloudflare Access, which stays in front of the site — see README.md.
+   No password, secret, hash or example credential is stored in this file:
+   the user creates their own User ID + password on first run, and the
+   TOTP secret is generated randomly in the browser at setup time. */
+
+const LOCK_KEY = "vv_lock_v1";            // encrypted lock config
+const LOCK_SESSION_KEY = "vv_session_v1"; // per-tab unlock flag
+const LOCK_REMEMBER_KEY = "vv_remember_v1"; // 30-day device token
+const LOCK_ATTEMPTS_KEY = "vv_lock_attempts_v1";
+const LOCK_PBKDF2_ITERATIONS = 100000;
+const LOCK_MAX_ATTEMPTS = 5;
+const LOCKOUT_MS = 30000;
+const LOCK_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/* ---------- small helpers ---------- */
+function lockB64Encode(bytes) {
+  let s = "";
+  const CHUNK = 8192;
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(s);
+}
+function lockB64Decode(str) {
+  const bin = atob(str);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+function lockRandomBytes(n) {
+  const b = new Uint8Array(n);
+  crypto.getRandomValues(b);
+  return b;
+}
+function lockBytesEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
+
+/* ---------- Base32 (RFC 4648, no padding) ---------- */
+const LOCK_B32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+function base32Encode(bytes) {
+  let out = "";
+  let bits = 0, value = 0;
+  for (let i = 0; i < bytes.length; i++) {
+    value = (value << 8) | bytes[i];
+    bits += 8;
+    while (bits >= 5) {
+      out += LOCK_B32_ALPHABET[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += LOCK_B32_ALPHABET[(value << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(str) {
+  const clean = str.replace(/[\s=-]/g, "").toUpperCase();
+  let bits = 0, value = 0;
+  const bytes = [];
+  for (let i = 0; i < clean.length; i++) {
+    const idx = LOCK_B32_ALPHABET.indexOf(clean[i]);
+    if (idx < 0) return null;
+    value = (value << 5) | idx;
+    bits += 5;
+    if (bits >= 8) {
+      bytes.push((value >>> (bits - 8)) & 255);
+      bits -= 8;
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+/* ---------- TOTP (RFC 6238: HMAC-SHA-1, 30s steps, 6 digits) ---------- */
+/* Pure function: dynamic truncation of an HMAC digest. Kept separate so
+   it can be tested in node against the RFC 6238 vectors. */
+function totpTruncate(hmacBytes) {
+  const offset = hmacBytes[hmacBytes.length - 1] & 0x0f;
+  const code =
+    ((hmacBytes[offset] & 0x7f) << 24) |
+    ((hmacBytes[offset + 1] & 0xff) << 16) |
+    ((hmacBytes[offset + 2] & 0xff) << 8) |
+    (hmacBytes[offset + 3] & 0xff);
+  return String(code % 1000000).padStart(6, "0");
+}
+async function totpCodeAt(secretBytes, counter) {
+  const key = await crypto.subtle.importKey("raw", secretBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
+  const msg = new ArrayBuffer(8);
+  const view = new DataView(msg);
+  view.setUint32(0, Math.floor(counter / 0x100000000));
+  view.setUint32(4, counter >>> 0);
+  const sig = await crypto.subtle.sign("HMAC", key, msg);
+  return totpTruncate(new Uint8Array(sig));
+}
+async function totpVerify(secretBytes, code) {
+  const step = Math.floor(Date.now() / 1000 / 30);
+  for (let d = -1; d <= 1; d++) {
+    if ((await totpCodeAt(secretBytes, step + d)) === code) return true;
+  }
+  return false;
+}
+
+/* ---------- PBKDF2 + AES-GCM (WebCrypto) ---------- */
+async function lockDeriveKey(password, salt) {
+  const base = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]
+  );
+  return crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt, iterations: LOCK_PBKDF2_ITERATIONS, hash: "SHA-256" },
+    base, 256
+  );
+}
+/* Encrypt the TOTP secret with a password-derived key and build the stored
+   config: verifier hash (own salt) + ciphertext (own salt + IV). Only the
+   base64 of salt/verifier/salt/iv/ciphertext is stored — never the password
+   or the secret itself. */
+async function lockEncryptConfig(userId, password, secretBytes) {
+  const saltVer = lockRandomBytes(16);
+  const verifier = new Uint8Array(await lockDeriveKey(password, saltVer));
+  const saltEnc = lockRandomBytes(16);
+  const encBits = await lockDeriveKey(password, saltEnc);
+  const key = await crypto.subtle.importKey("raw", encBits, "AES-GCM", false, ["encrypt"]);
+  const iv = lockRandomBytes(12);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, secretBytes);
+  return {
+    v: 1,
+    userId,
+    saltVer: lockB64Encode(saltVer),
+    verifier: lockB64Encode(verifier),
+    saltEnc: lockB64Encode(saltEnc),
+    iv: lockB64Encode(iv),
+    ct: lockB64Encode(new Uint8Array(ct)),
+  };
+}
+async function lockCheckPassword(password, cfg) {
+  try {
+    const derived = new Uint8Array(await lockDeriveKey(password, lockB64Decode(cfg.saltVer)));
+    return lockBytesEqual(derived, lockB64Decode(cfg.verifier));
+  } catch (e) {
+    return false;
+  }
+}
+async function lockDecryptSecret(password, cfg) {
+  try {
+    const encBits = await lockDeriveKey(password, lockB64Decode(cfg.saltEnc));
+    const key = await crypto.subtle.importKey("raw", encBits, "AES-GCM", false, ["decrypt"]);
+    const pt = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: lockB64Decode(cfg.iv) },
+      key, lockB64Decode(cfg.ct)
+    );
+    return new Uint8Array(pt);
+  } catch (e) {
+    return null;
+  }
+}
+
+/* ---- QR encoder (offline, no dependencies) ----
+   Byte mode, error-correction level M, versions 1-10, best of 8 masks
+   by the spec penalty rules. Verified against independent decoders
+   (OpenCV, zxing-cpp) for versions 1-10 including otpauth:// URLs;
+   see README.md. */
+/* ---- GF(256) tables, primitive polynomial 0x11D ---- */
+const QR_EXP = new Uint8Array(512);
+const QR_LOG = new Uint8Array(256);
+(function qrInitGf() {
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    QR_EXP[i] = x;
+    QR_LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i++) QR_EXP[i] = QR_EXP[i - 255];
+})();
+function qrGfMul(a, b) {
+  if (a === 0 || b === 0) return 0;
+  return QR_EXP[QR_LOG[a] + QR_LOG[b]];
+}
+/* Reed-Solomon divisor polynomial of the given degree (Nayuki's algorithm). */
+function qrRsDivisor(degree) {
+  const result = new Array(degree).fill(0);
+  result[degree - 1] = 1;
+  let root = 1;
+  for (let i = 0; i < degree; i++) {
+    for (let j = 0; j < result.length; j++) {
+      result[j] = qrGfMul(result[j], root);
+      if (j + 1 < result.length) result[j] ^= result[j + 1];
+    }
+    root = qrGfMul(root, 0x02);
+  }
+  return result;
+}
+function qrRsRemainder(data, divisor) {
+  const result = new Array(divisor.length).fill(0);
+  for (const b of data) {
+    const factor = b ^ result.shift();
+    result.push(0);
+    divisor.forEach((coef, i) => { result[i] ^= qrGfMul(coef, factor); });
+  }
+  return result;
+}
+
+/* ---- Version table, EC level M only ----
+   Blocks are listed explicitly: some versions have two block groups of
+   different lengths (e.g. V8: two 38-byte blocks + two 39-byte blocks).
+   Totals cross-checked against the QR spec capacity table AND segno. */
+const QR_VERSIONS = [
+  null,
+  { total: 26, ecc: 10, blocks: [16], align: [] },
+  { total: 44, ecc: 16, blocks: [28], align: [6, 18] },
+  { total: 70, ecc: 26, blocks: [44], align: [6, 22] },
+  { total: 100, ecc: 18, blocks: [32, 32], align: [6, 26] },
+  { total: 134, ecc: 24, blocks: [43, 43], align: [6, 30] },
+  { total: 172, ecc: 16, blocks: [27, 27, 27, 27], align: [6, 34] },
+  { total: 196, ecc: 18, blocks: [31, 31, 31, 31], align: [6, 22, 38] },
+  { total: 242, ecc: 22, blocks: [38, 38, 39, 39], align: [6, 24, 42] },
+  { total: 292, ecc: 22, blocks: [36, 36, 36, 37, 37], align: [6, 26, 46] },
+  { total: 346, ecc: 26, blocks: [43, 43, 43, 43, 44], align: [6, 28, 50] },
+];
+function qrDataCodewords(v) {
+  return QR_VERSIONS[v].blocks.reduce((a, b) => a + b, 0);
+}
+function qrCharCountBits(v) { return v < 10 ? 8 : 16; }
+
+/* ---- Format info (15 bits): data = (ecLevelBits << 3) | mask; M = 0b00 ---- */
+function qrFormatBits(mask) {
+  const data = mask; // ec level M = 00
+  let rem = data;
+  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+  return ((data << 10) | rem) ^ 0x5412;
+}
+/* ---- Version info (18 bits), only for version >= 7 ---- */
+function qrVersionBits(version) {
+  let rem = version;
+  for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+  return (version << 12) | rem;
+}
+
+/* ---- Main encoder: text -> { version, size, modules (rows of 0/1) } ---- */
+function encodeQRMatrix(text) {
+  const bytes = new TextEncoder().encode(text);
+  // Pick the smallest version that fits.
+  let version = 0;
+  for (let v = 1; v <= 10; v++) {
+    if (4 + qrCharCountBits(v) + bytes.length * 8 <= qrDataCodewords(v) * 8) { version = v; break; }
+  }
+  if (!version) throw new Error("QR: text too long for version 10, level M");
+  const info = QR_VERSIONS[version];
+  const dataLen = qrDataCodewords(version);
+
+  // Build the data bit stream.
+  const bits = [];
+  const pushBits = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  pushBits(0x4, 4); // byte mode
+  pushBits(bytes.length, qrCharCountBits(version));
+  for (const b of bytes) pushBits(b, 8);
+  const capBits = dataLen * 8;
+  const termLen = Math.min(4, capBits - bits.length);
+  for (let i = 0; i < termLen; i++) bits.push(0);
+  // Pad bits to a byte boundary. Like the reference encoder (segno), add a
+  // full zero byte when the stream is already byte-aligned after the
+  // terminator: some decoders (notably OpenCV's) are sensitive to the pad
+  // region, and this makes our stream byte-identical to segno's. If the
+  // extra byte overflows the capacity it is dropped by the block split.
+  const padBits = 8 - (bits.length % 8);
+  for (let i = 0; i < padBits; i++) bits.push(0);
+  const dataBytes = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let b = 0;
+    for (let j = 0; j < 8; j++) b = (b << 1) | bits[i + j];
+    dataBytes.push(b);
+  }
+  const padBytes = [0xec, 0x11];
+  const padStart = dataBytes.length;
+  for (let i = dataBytes.length; i < dataLen; i++) dataBytes.push(padBytes[(i - padStart) % 2]);
+  if (dataBytes.length > dataLen) dataBytes.length = dataLen; // drop overflow pad byte
+
+  // Split into blocks per the version's block-length list and interleave
+  // data + ECC (zip order: first byte of each block, then second, ...).
+  const blockLens = info.blocks;
+  const blocks = [];
+  let off = 0;
+  for (const len of blockLens) {
+    blocks.push(dataBytes.slice(off, off + len));
+    off += len;
+  }
+  const divisor = qrRsDivisor(info.ecc);
+  const eccBlocks = blocks.map(bl => qrRsRemainder(bl, divisor));
+  const finalBytes = [];
+  const maxDataLen = Math.max(...blocks.map(bl => bl.length));
+  for (let i = 0; i < maxDataLen; i++)
+    for (const bl of blocks) if (i < bl.length) finalBytes.push(bl[i]);
+  for (let i = 0; i < info.ecc; i++)
+    for (const bl of eccBlocks) finalBytes.push(bl[i]);
+
+  // Draw the matrix.
+  const size = 17 + 4 * version;
+  const modules = Array.from({ length: size }, () => new Array(size).fill(-1));
+  const isFunc = Array.from({ length: size }, () => new Array(size).fill(false));
+  const setFunc = (x, y, val) => { modules[y][x] = val ? 1 : 0; isFunc[y][x] = true; };
+  const bitAt = (x, i) => ((x >>> i) & 1) !== 0;
+
+  // Finder patterns + separators.
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || x >= size || y < 0 || y >= size) continue;
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        setFunc(x, y, dist !== 2 && dist !== 4);
+      }
+    }
+  };
+  // Timing patterns FIRST: the finder patterns drawn next overwrite the
+  // overlapping timing modules (col/row 6 inside the finder squares).
+  for (let i = 0; i < size; i++) {
+    setFunc(6, i, i % 2 === 0);
+    setFunc(i, 6, i % 2 === 0);
+  }
+  finder(3, 3);
+  finder(size - 4, 3);
+  finder(3, size - 4);
+  // Alignment patterns.
+  for (const a of info.align) {
+    for (const b of info.align) {
+      if ((a === 6 && b === 6) || (a === 6 && b === size - 7) || (a === size - 7 && b === 6)) continue;
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++)
+          setFunc(a + dx, b + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+    }
+  }
+  // Format info cells [x, y, bitIndex]: written per mask trial below.
+  // First copy (around the top-left finder), then second copy.
+  const formatCells = [];
+  for (let i = 0; i <= 5; i++) formatCells.push([8, i, i]);
+  formatCells.push([8, 7, 6], [8, 8, 7], [7, 8, 8]);
+  for (let i = 9; i < 15; i++) formatCells.push([14 - i, 8, i]);
+  for (let i = 0; i < 8; i++) formatCells.push([size - 1 - i, 8, i]);
+  for (let i = 8; i < 15; i++) formatCells.push([8, size - 15 + i, i]);
+  for (const [x, y] of formatCells) isFunc[y][x] = true; // reserve; values set per mask
+  setFunc(8, size - 8, 1); // dark module: column 8, row 4*version+9 (= size-8)
+  // Version info for version >= 7.
+  if (version >= 7) {
+    const vb = qrVersionBits(version);
+    for (let i = 0; i < 18; i++) {
+      const bit = bitAt(vb, i);
+      const a = size - 11 + (i % 3), b = Math.floor(i / 3);
+      setFunc(a, b, bit);
+      setFunc(b, a, bit);
+    }
+  }
+  // Data bits, zigzag from bottom-right, placed unmasked; the mask is
+  // chosen by penalty score below (best of 8 masks, per the spec).
+  let bitIdx = 0;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const upward = ((right + 1) & 2) === 0;
+        const y = upward ? size - 1 - vert : vert;
+        if (!isFunc[y][x] && bitIdx < finalBytes.length * 8) {
+          modules[y][x] = bitAt(finalBytes[bitIdx >>> 3], 7 - (bitIdx & 7)) ? 1 : 0;
+          bitIdx++;
+        }
+      }
+    }
+  }
+  // Try all 8 masks, score each with the spec's penalty rules, keep the best.
+  let bestModules = null, bestMask = 0, bestScore = Infinity;
+  for (let mask = 0; mask < 8; mask++) {
+    const trial = modules.map(r => r.slice());
+    for (let y = 0; y < size; y++)
+      for (let x = 0; x < size; x++)
+        if (!isFunc[y][x] && qrMaskCondition(mask, x, y)) trial[y][x] ^= 1;
+    const fmt = qrFormatBits(mask);
+    for (const [x, y, bi] of formatCells) trial[y][x] = bitAt(fmt, bi) ? 1 : 0;
+    const score = qrPenalty(trial);
+    if (score < bestScore) { bestScore = score; bestMask = mask; bestModules = trial; }
+  }
+  return { version, size, mask: bestMask, modules: bestModules.map(r => r.map(v => (v === 1 ? 1 : 0))), finalBytes, dataBytes };
+}
+/* Mask conditions (ISO/IEC 18004 §7.8.2). x = column, y = row. */
+function qrMaskCondition(mask, x, y) {
+  switch (mask) {
+    case 0: return (x + y) % 2 === 0;
+    case 1: return y % 2 === 0;
+    case 2: return x % 3 === 0;
+    case 3: return (x + y) % 3 === 0;
+    case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
+    case 5: return ((x * y) % 2 + (x * y) % 3) === 0;
+    case 6: return (((x * y) % 2 + (x * y) % 3) % 2) === 0;
+    case 7: return (((x + y) % 2 + (x * y) % 3) % 2) === 0;
+  }
+  return false;
+}
+/* Penalty score (ISO/IEC 18004 §7.8.3): runs >= 5 (N1), 2x2 blocks (N2),
+   finder-like patterns (N3), dark-module proportion (N4). Lower is better. */
+function qrPenalty(m) {
+  const size = m.length;
+  let score = 0;
+  const pat1 = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
+  const pat2 = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
+  for (let isRow = 0; isRow < 2; isRow++) {
+    for (let i = 0; i < size; i++) {
+      let runColor = -1, runLen = 0;
+      const line = [];
+      for (let j = 0; j < size; j++) {
+        const v = isRow ? m[i][j] : m[j][i];
+        line.push(v);
+        if (v === runColor) runLen++;
+        else {
+          if (runLen >= 5) score += 3 + (runLen - 5);
+          runColor = v; runLen = 1;
+        }
+      }
+      if (runLen >= 5) score += 3 + (runLen - 5);
+      for (let j = 0; j + 10 < size; j++) {
+        let p1 = true, p2 = true;
+        for (let k = 0; k < 11; k++) {
+          if (line[j + k] !== pat1[k]) p1 = false;
+          if (line[j + k] !== pat2[k]) p2 = false;
+        }
+        if (p1 || p2) score += 40;
+      }
+    }
+  }
+  for (let y = 0; y < size - 1; y++)
+    for (let x = 0; x < size - 1; x++) {
+      const v = m[y][x];
+      if (v === m[y][x + 1] && v === m[y + 1][x] && v === m[y + 1][x + 1]) score += 3;
+    }
+  let dark = 0;
+  for (const row of m) for (const v of row) dark += v;
+  const total = size * size;
+  const k = Math.ceil(Math.abs(dark * 20 - total * 10) / total) - 1;
+  score += k * 10;
+  return score;
+}
+
+/* ---- QR rendering (offline, uses the encoder above) ---- */
+function drawQrToCanvas(canvas, text) {
+  const m = encodeQRMatrix(text);
+  const quiet = 4;
+  const scale = 6;
+  const total = m.size + quiet * 2;
+  canvas.width = total * scale;
+  canvas.height = total * scale;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = "#000000";
+  for (let y = 0; y < m.size; y++) {
+    for (let x = 0; x < m.size; x++) {
+      if (m.modules[y][x]) ctx.fillRect((x + quiet) * scale, (y + quiet) * scale, scale, scale);
+    }
+  }
+}
+
+/* ---------- lock state ---------- */
+let appStarted = false;
+let siteLocked = true;       // true until unlockSite() runs
+let lockSecretBytes = null;  // decrypted TOTP secret, memory only, cleared on lock
+let pendingSetup = null;     // { userId, password, secretBytes } during enrolment
+
+function isSiteLocked() { return siteLocked; }
+
+function loadLockConfig() {
+  try {
+    const raw = localStorage.getItem(LOCK_KEY);
+    if (!raw) return null;
+    const cfg = JSON.parse(raw);
+    return cfg && cfg.v === 1 && cfg.userId && cfg.ct ? cfg : null;
+  } catch (e) { return null; }
+}
+function saveLockConfig(cfg) { localStorage.setItem(LOCK_KEY, JSON.stringify(cfg)); }
+
+function hasValidRemember() {
+  try {
+    const rem = JSON.parse(localStorage.getItem(LOCK_REMEMBER_KEY) || "null");
+    return !!(rem && rem.token && rem.exp && Date.now() < rem.exp);
+  } catch (e) { return false; }
+}
+function isSessionUnlocked() {
+  try { return sessionStorage.getItem(LOCK_SESSION_KEY) === "1"; } catch (e) { return false; }
+}
+
+/* ---------- failed attempts + 30s lockout ---------- */
+function getLockAttempts() {
+  try { return JSON.parse(localStorage.getItem(LOCK_ATTEMPTS_KEY) || '{"n":0,"until":0}'); }
+  catch (e) { return { n: 0, until: 0 }; }
+}
+function lockoutRemainingMs() {
+  const a = getLockAttempts();
+  if (a.n >= LOCK_MAX_ATTEMPTS && a.until > Date.now()) return a.until - Date.now();
+  return 0;
+}
+function recordLockFail() {
+  const a = getLockAttempts();
+  const n = (a.n || 0) + 1;
+  const until = n >= LOCK_MAX_ATTEMPTS ? Date.now() + LOCKOUT_MS : 0;
+  try { localStorage.setItem(LOCK_ATTEMPTS_KEY, JSON.stringify({ n, until })); } catch (e) {}
+}
+function clearLockAttempts() {
+  try { localStorage.removeItem(LOCK_ATTEMPTS_KEY); } catch (e) {}
+}
+let lockoutTimer = null;
+function updateLockoutUI() {
+  const ms = lockoutRemainingMs();
+  const disabled = ms > 0;
+  ["lockNextBtn", "lockVerifyBtn"].forEach(id => {
+    const el = $(id);
+    if (el) el.disabled = disabled;
+  });
+  if (disabled) {
+    setLockStatus("Too many incorrect tries — locked for " + Math.ceil(ms / 1000) + "s. Please wait.", true);
+    clearTimeout(lockoutTimer);
+    lockoutTimer = setTimeout(updateLockoutUI, 1000);
+  } else if ($("lockStatus") && $("lockStatus").textContent.indexOf("Too many incorrect tries") === 0) {
+    setLockStatus("");
+  }
+  return disabled;
+}
+
+/* ---------- overlay + panels ---------- */
+function setLockStatus(msg, isError) {
+  const el = $("lockStatus");
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+}
+function setSetupStatus(msg, isError) {
+  const el = $("setupStatus");
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+}
+function showLockPanel(which) {
+  $("lockSetup").hidden = which !== "setup";
+  $("lockLogin").hidden = which !== "login";
+  if (which === "setup") {
+    $("lockEnrol").hidden = true;
+    setSetupStatus("");
+  } else {
+    $("lockStepCreds").hidden = false;
+    $("lockStepCode").hidden = true;
+    $("lockReset").hidden = true;
+    setLockStatus("");
+  }
+}
+function showLockOverlay() {
+  document.documentElement.removeAttribute("data-lock");
+  $("lockOverlay").hidden = false;
+  document.body.classList.add("vv-locked");
+}
+function hideLockOverlay() {
+  $("lockOverlay").hidden = true;
+  document.body.classList.remove("vv-locked");
+}
+function getLockCode() {
+  return Array.from(document.querySelectorAll("#lockCodeRow .lock-digit")).map(d => d.value).join("");
+}
+function clearCodeBoxes() {
+  document.querySelectorAll("#lockCodeRow .lock-digit").forEach(d => { d.value = ""; });
+}
+
+/* ---------- unlock / lock ---------- */
+function unlockSite(remember) {
+  siteLocked = false;
+  clearLockAttempts();
+  try { sessionStorage.setItem(LOCK_SESSION_KEY, "1"); } catch (e) {}
+  if (remember) {
+    try {
+      localStorage.setItem(LOCK_REMEMBER_KEY, JSON.stringify({
+        token: lockB64Encode(lockRandomBytes(32)),
+        exp: Date.now() + LOCK_REMEMBER_MS,
+      }));
+    } catch (e) {}
+  }
+  hideLockOverlay();
+  startApp();
+}
+function lockNow() {
+  siteLocked = true;
+  lockSecretBytes = null;
+  pendingSetup = null;
+  try { sessionStorage.removeItem(LOCK_SESSION_KEY); } catch (e) {}
+  if (typeof closePalette === "function") closePalette();
+  if (typeof closeLightbox === "function") closeLightbox();
+  const cfg = loadLockConfig();
+  showLockOverlay();
+  if (cfg) {
+    showLockPanel("login");
+    $("lockPassword").value = "";
+    clearCodeBoxes();
+    setTimeout(() => $("lockUserId").focus(), 50);
+  } else {
+    showLockPanel("setup");
+    setTimeout(() => $("setupUserId").focus(), 50);
+  }
+}
+
+/* ---------- setup + login handlers ---------- */
+async function onSetupNext() {
+  const userId = $("setupUserId").value.trim();
+  const pw = $("setupPassword").value;
+  const pw2 = $("setupPassword2").value;
+  if (!userId) return setSetupStatus("Choose a User ID.", true);
+  if (userId.length > 64) return setSetupStatus("User ID is too long — keep it under 64 characters.", true);
+  if (pw.length < 8) return setSetupStatus("Password must be at least 8 characters.", true);
+  if (pw !== pw2) return setSetupStatus("Passwords do not match.", true);
+  const secretBytes = lockRandomBytes(20); // 160-bit TOTP secret
+  const secretB32 = base32Encode(secretBytes);
+  const otpauth = "otpauth://totp/Vinay-Vault:" + encodeURIComponent(userId) +
+    "?secret=" + secretB32 + "&issuer=Vinay-Vault";
+  pendingSetup = { userId, password: pw, secretBytes };
+  $("lockSecretText").textContent = secretB32;
+  drawQrToCanvas($("lockQrCanvas"), otpauth);
+  $("lockEnrol").hidden = false;
+  $("setupCode").value = "";
+  setSetupStatus("Scan the code with Microsoft Authenticator, then enter the 6-digit code it shows.");
+  setTimeout(() => $("setupCode").focus(), 50);
+}
+async function onSetupFinish() {
+  if (!pendingSetup) return setSetupStatus("Start setup again — enter a User ID and password first.", true);
+  const code = $("setupCode").value.replace(/\D/g, "");
+  if (code.length !== 6) return setSetupStatus("Enter the 6-digit code from Microsoft Authenticator.", true);
+  const ok = await totpVerify(pendingSetup.secretBytes, code);
+  if (!ok) return setSetupStatus("That code didn't work — check the app and try the current code.", true);
+  const cfg = await lockEncryptConfig(pendingSetup.userId, pendingSetup.password, pendingSetup.secretBytes);
+  saveLockConfig(cfg);
+  pendingSetup = null;
+  unlockSite(false);
+}
+async function onLockNext() {
+  if (updateLockoutUI()) return;
+  const userId = $("lockUserId").value.trim();
+  const pw = $("lockPassword").value;
+  const cfg = loadLockConfig();
+  if (!cfg || !userId || !pw || userId !== cfg.userId || !(await lockCheckPassword(pw, cfg))) {
+    recordLockFail();
+    setLockStatus("Incorrect details — check your User ID and password, then try again.", true);
+    updateLockoutUI();
+    return;
+  }
+  const secret = await lockDecryptSecret(pw, cfg);
+  if (!secret) {
+    recordLockFail();
+    setLockStatus("Incorrect details — check your User ID and password, then try again.", true);
+    updateLockoutUI();
+    return;
+  }
+  lockSecretBytes = secret;
+  $("lockStepCreds").hidden = true;
+  $("lockStepCode").hidden = false;
+  clearCodeBoxes();
+  setLockStatus("");
+  setTimeout(() => { const d = document.querySelector("#lockCodeRow .lock-digit"); if (d) d.focus(); }, 50);
+}
+async function onLockVerify() {
+  if (updateLockoutUI()) return;
+  if (!lockSecretBytes) {
+    setLockStatus("Enter your User ID and password first.", true);
+    $("lockStepCode").hidden = true;
+    $("lockStepCreds").hidden = false;
+    return;
+  }
+  const code = getLockCode();
+  if (code.length !== 6) return setLockStatus("Enter the 6-digit code from Microsoft Authenticator.", true);
+  const ok = await totpVerify(lockSecretBytes, code);
+  if (!ok) {
+    recordLockFail();
+    clearCodeBoxes();
+    setLockStatus("Incorrect details — check the code in Microsoft Authenticator and try again.", true);
+    updateLockoutUI();
+    return;
+  }
+  const remember = $("lockRemember").checked;
+  lockSecretBytes = null;
+  unlockSite(remember);
+}
+function onLockReset() {
+  if ($("lockResetConfirm").value.trim() !== "RESET") {
+    setLockStatus("Type RESET to confirm wiping the lock.", true);
+    return;
+  }
+  try {
+    localStorage.removeItem(LOCK_KEY);
+    localStorage.removeItem(LOCK_REMEMBER_KEY);
+    localStorage.removeItem(LOCK_ATTEMPTS_KEY);
+    sessionStorage.removeItem(LOCK_SESSION_KEY);
+  } catch (e) {}
+  lockSecretBytes = null;
+  pendingSetup = null;
+  $("lockUserId").value = "";
+  $("lockPassword").value = "";
+  $("lockResetConfirm").value = "";
+  showLockPanel("setup");
+  setSetupStatus("Lock wiped. Set it up again below — you will need to scan the new QR code in Microsoft Authenticator.");
+  setTimeout(() => $("setupUserId").focus(), 50);
+}
+
+function bindLockHandlers() {
+  $("setupNextBtn").addEventListener("click", onSetupNext);
+  $("setupPassword2").addEventListener("keydown", e => { if (e.key === "Enter") onSetupNext(); });
+  $("setupFinishBtn").addEventListener("click", onSetupFinish);
+  $("setupCode").addEventListener("keydown", e => { if (e.key === "Enter") onSetupFinish(); });
+  $("lockCopySecretBtn").addEventListener("click", () => {
+    const t = $("lockSecretText").textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(() => setSetupStatus("Secret copied — paste it into Microsoft Authenticator."));
+    }
+  });
+  $("lockNextBtn").addEventListener("click", onLockNext);
+  $("lockUserId").addEventListener("keydown", e => { if (e.key === "Enter") onLockNext(); });
+  $("lockPassword").addEventListener("keydown", e => { if (e.key === "Enter") onLockNext(); });
+  $("lockVerifyBtn").addEventListener("click", onLockVerify);
+  $("lockBackBtn").addEventListener("click", () => {
+    $("lockStepCode").hidden = true;
+    $("lockStepCreds").hidden = false;
+    setLockStatus("");
+    lockSecretBytes = null;
+    clearCodeBoxes();
+    setTimeout(() => $("lockPassword").focus(), 30);
+  });
+  const digits = Array.from(document.querySelectorAll("#lockCodeRow .lock-digit"));
+  digits.forEach((box, i) => {
+    box.addEventListener("input", () => {
+      box.value = box.value.replace(/\D/g, "").slice(0, 1);
+      if (box.value && i < digits.length - 1) digits[i + 1].focus();
+    });
+    box.addEventListener("keydown", e => {
+      if (e.key === "Backspace" && !box.value && i > 0) { digits[i - 1].focus(); digits[i - 1].value = ""; }
+      else if (e.key === "Enter") onLockVerify();
+      else if (e.key === "ArrowLeft" && i > 0) digits[i - 1].focus();
+      else if (e.key === "ArrowRight" && i < digits.length - 1) digits[i + 1].focus();
+    });
+    box.addEventListener("paste", e => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData).getData("text").replace(/\D/g, "").slice(0, 6);
+      text.split("").forEach((ch, j) => { if (digits[j]) digits[j].value = ch; });
+      if (text.length) digits[Math.min(text.length, 5)].focus();
+    });
+  });
+  $("lockResetLink").addEventListener("click", () => {
+    $("lockReset").hidden = false;
+    setLockStatus("");
+    setTimeout(() => $("lockResetConfirm").focus(), 30);
+  });
+  $("lockResetBtn").addEventListener("click", onLockReset);
+  $("lockResetConfirm").addEventListener("keydown", e => { if (e.key === "Enter") onLockReset(); });
+}
+
+/* ---------- entry point: gate the whole app behind the lock ---------- */
+function initLock() {
+  const lockBtn = $("lockNowBtn");
+  if (lockBtn) lockBtn.addEventListener("click", lockNow);
+  bindLockHandlers();
+
+  if (!window.crypto || !crypto.subtle) {
+    showLockOverlay();
+    const cfg = loadLockConfig();
+    showLockPanel(cfg ? "login" : "setup");
+    const msg = "This browser cannot do the lock crypto here — open the site over https and try again.";
+    if (cfg) setLockStatus(msg, true); else setSetupStatus(msg, true);
+    return;
+  }
+
+  // Remembered device or same-tab session: skip both steps.
+  if (isSessionUnlocked() || hasValidRemember()) {
+    siteLocked = false;
+    hideLockOverlay();
+    startApp();
+    return;
+  }
+
+  const cfg = loadLockConfig();
+  showLockOverlay();
+  if (cfg) {
+    showLockPanel("login");
+    updateLockoutUI();
+    setTimeout(() => $("lockUserId").focus(), 50);
+  } else {
+    showLockPanel("setup");
+    setTimeout(() => $("setupUserId").focus(), 50);
+  }
+}
+/* ================= /LOCK + MICROSOFT AUTHENTICATOR MFA ================= */
+
 /* ---------------- init ---------------- */
 document.addEventListener("DOMContentLoaded", () => {
   initTheme();
+  initLock(); // gates startApp() until the vault is unlocked
+});
+/* Everything below used to run on DOMContentLoaded; now it runs only after
+   the lock is unlocked (or skipped via a valid session / remembered device).
+   Deep links (#note-<id>, #map-<id>) are honoured because routeFromHash()
+   runs after fetchPosts() here, exactly as before. */
+function startApp() {
+  if (appStarted) return;
+  appStarted = true;
   buildCategoryUI();
   renderDrafts();
   renderTasks();
@@ -1856,4 +2658,4 @@ document.addEventListener("DOMContentLoaded", () => {
   $("mapExportJsonBtn").addEventListener("click", exportCurrentMapJSON);
   $("mapExportPngBtn").addEventListener("click", exportCurrentMapPNG);
   fetchPosts();
-});
+}
