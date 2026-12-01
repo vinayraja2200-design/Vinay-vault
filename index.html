@@ -8,6 +8,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script>
+/* Apply the saved theme before first paint — no dark/light flash on load.
+   Choice lives in localStorage under "vv_theme"; default is dark. */
+try { var _vvTheme = localStorage.getItem("vv_theme"); if (_vvTheme === "light" || _vvTheme === "dark") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay dark */ }
+</script>
 <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -20,12 +25,15 @@
     <a href="#dashboard">~/dashboard</a>
     <a href="#blog">~/knowledge-base</a>
     <a href="#maps">~/network-maps</a>
+    <a href="#images">~/images</a>
+    <a href="#trash">~/trash</a>
     <a href="#write">~/write</a>
     <a href="#tasks">~/tasks</a>
     <a href="#lab">~/cyber-lab</a>
     <a href="#portfolio">~/portfolio</a>
   </nav>
   <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
+  <button type="button" class="btn ghost small theme-toggle-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Switch to light theme">☀ LIGHT</button>
 </header>
 
 <!-- ======================= DASHBOARD / HERO ======================= -->
@@ -45,6 +53,7 @@
     <div class="hero-stats" id="vaultStats">
       <div class="stat"><strong id="statPosts">0</strong><span>notes in vault</span></div>
       <div class="stat"><strong id="statMaps">0</strong><span>network maps</span></div>
+      <div class="stat"><strong id="statImages">0</strong><span>images</span></div>
       <div class="stat"><strong id="statTasks">0</strong><span>open tasks</span></div>
       <div class="stat"><strong id="statDrafts">0</strong><span>drafts (local)</span></div>
       <div class="stat"><strong id="statCats">0</strong><span>categories used</span></div>
@@ -112,7 +121,7 @@
 <!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
 <section class="section" id="blog">
   <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// the vault</span></h2>
-  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in its own detail view — read it, edit it, add sections, images and reference links. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
+  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in a <strong>new browser tab</strong> — read it, edit it, add sections, images and reference links. Each card also has "Open here" to read it on this page instead, and "Delete" to move it to Trash. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
 
   <div class="search-row">
     <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
@@ -150,6 +159,7 @@
       <button type="button" class="btn secondary small" id="detailCopyLinkBtn">⧉ Copy link</button>
       <button type="button" class="btn secondary small" id="detailOpenTabBtn">&#8599; Open in new tab</button>
       <button type="button" class="btn secondary small" id="detailCopyMdBtn">⧉ Copy as Markdown</button>
+      <button type="button" class="btn ghost small danger-btn" id="detailDeleteBtn">[-] Delete note</button>
       <span class="form-status inline" id="detailStatus" aria-live="polite"></span>
     </div>
     <div id="detailHistory" class="detail-history" hidden>
@@ -208,6 +218,37 @@
   <h3 class="subheading">Saved maps <span class="hint" id="mapsCount"></span></h3>
   <div id="mapsList" class="maps-list"></div>
   <p class="empty-state" id="mapsEmpty">No maps saved yet — build one above and hit Save map.</p>
+  <p class="hint">Click a map card to open it in a new tab; "Open / Edit" loads it into the builder on this page instead.</p>
+</section>
+
+<!-- ======================= IMAGES ======================= -->
+<section class="section images-section" id="images">
+  <h2><span class="prompt">&gt;_</span> IMAGES <span class="section-tag">// lab gallery</span></h2>
+  <p class="section-subtitle">Your personal lab images — switch photos, rack shots, whiteboard diagrams. Upload from this device (downscaled in your browser: max 1200px on the longest side, JPEG 0.8, ~2 MB cap) or add one by URL. Images are saved as notes in the vault (category "Images") so they live for years, just like your notes. Click a thumbnail to view it large; each image can be opened in a new tab, copied as Markdown, or deleted.</p>
+
+  <div class="editor-panel images-upload">
+    <p class="panel-title">// ADD IMAGE — upload from this device, or paste a URL</p>
+    <label for="imgTitle">Title</label>
+    <input type="text" id="imgTitle" placeholder="e.g. DC-1 rack A — Catalyst 9300 stack" maxlength="200" />
+    <label for="imgUrlUpload">Image URL</label>
+    <input type="url" id="imgUrlUpload" placeholder="https://example.com/lab-photo.png" />
+    <p class="hint">…or upload a file. It is downscaled in your browser (max 1200px on the longest side, JPEG quality 0.8) and stored inside the vault — no extra storage service. A single image must stay under ~2&nbsp;MB after downscaling.</p>
+    <input type="file" id="imgFileUpload" accept="image/*" />
+    <button type="button" id="imgUploadBtn" class="btn primary small">[+] Save image to vault</button>
+    <p class="form-status" id="imgGalleryStatus" aria-live="polite"></p>
+  </div>
+
+  <div id="imagesGrid" class="images-grid"></div>
+  <p class="empty-state" id="imagesEmpty">No images yet — upload your first lab photo above.</p>
+</section>
+
+<!-- ======================= TRASH ======================= -->
+<section class="section trash-section" id="trash">
+  <h2><span class="prompt">&gt;_</span> TRASH <span class="section-tag">// soft-deleted items</span></h2>
+  <p class="section-subtitle">Notes, maps and images you deleted. They are hidden from the vault, search, stats and the command palette — but they are NOT permanently gone yet. Restore one any time to bring it back exactly as it was.</p>
+  <p class="trash-note">[!] Honest note: the site's Supabase key can insert and read, but it cannot hard-delete rows — so "delete" hides the item by saving a tombstone version. The rows stay in the Supabase database. To permanently erase a deleted item, remove its rows in the Supabase dashboard Table Editor.</p>
+  <div id="trashList" class="trash-list"></div>
+  <p class="empty-state" id="trashEmpty">Trash is empty — nothing deleted yet.</p>
 </section>
 
 <!-- ======================= WRITE A POST ======================= -->

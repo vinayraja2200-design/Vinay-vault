@@ -20,6 +20,22 @@
    have different titles (or categories), or they will be treated as
    versions of each other. Network maps use the same rule (category
    "Network Maps", content = map JSON).
+   SOFT DELETE (tombstones): "deleting" an item INSERTS a new row with the
+   same title+category whose content is
+   {"__vinayVaultDeleted": true, "deletedAt": ISO, "previousId": <id>}.
+   Lists, stats, search and the palette skip any group whose NEWEST row is
+   a tombstone (see latestVisible); the Trash section lists those groups
+   and Restore inserts a new version carrying the last live content. The
+   rows stay in the database — permanent removal is via the Supabase
+   dashboard Table Editor. Images are notes in category "Images" whose
+   content is one Markdown image line.
+   NEW TAB BY DEFAULT: clicking a note card or a map card opens that item
+   in a NEW browser tab (detailUrl / mapUrl with the #note-<id> / #map-<id>
+   hash); "Open here" / "Open / Edit" opens it on this page instead.
+   THEME: dark hacker theme is the default; the header toggle switches to
+   a light professional theme. The choice persists in localStorage
+   ("vv_theme") and is applied before first paint by the inline script in
+   <head>. All colours come from CSS variables in style.css.
    --------------------------------------------------------------------------- */
 "use strict";
 
@@ -36,6 +52,8 @@ const CATEGORIES = [
   "Automation Scripts", "Palo Alto", "NAC & Zero Trust", "SD-WAN", "General"
 ];
 const MAP_CATEGORY = "Network Maps";
+const IMAGE_CATEGORY = "Images";
+const THEME_KEY = "vv_theme";
 
 const DRAFTS_KEY = "vv_drafts";
 const TASKS_KEY = "vv_tasks";
@@ -181,15 +199,22 @@ async function fetchPosts() {
   renderPosts();
   renderNotesList();
   renderMapsList();
+  renderImagesList();
+  renderTrashList();
   updateStats();
-  logActivity("[+] vault synced — " + latestNotes().length + " note" + (latestNotes().length === 1 ? "" : "s") + " + " + latestMaps().length + " map" + (latestMaps().length === 1 ? "" : "s") + " loaded from Supabase");
+  logActivity("[+] vault synced — " + latestNotes().length + " note" + (latestNotes().length === 1 ? "" : "s") + " + " + latestMaps().length + " map" + (latestMaps().length === 1 ? "" : "s") + " + " + latestImages().length + " image" + (latestImages().length === 1 ? "" : "s") + " loaded from Supabase");
   if (!hashRouted) { hashRouted = true; routeFromHash(); }
 }
 
 /* A "note" is a group of rows sharing title + category; the newest row wins.
    Maps are rows in the same table whose category is "Network Maps" and whose
    content is map JSON — they are versioned the same way, but kept out of the
-   Knowledge Base list (they live in the Network Maps section). */
+   Knowledge Base list (they live in the Network Maps section). Images are
+   rows in category "Images" whose content is one Markdown image line — they
+   live in the Images gallery, never in the Knowledge Base grid either.
+   A group whose NEWEST row is a tombstone (see the soft-delete section) is
+   deleted: it is skipped everywhere — list, stats, search, palette — and
+   shows only in Trash until restored. */
 function groupKey(p) {
   return ((p.title || "").trim().toLowerCase()) + "\u0000" + (p.category || "General");
 }
@@ -197,28 +222,62 @@ function isMapRow(p) {
   if ((p.category || "") !== MAP_CATEGORY) return false;
   try { const o = JSON.parse(p.content || ""); return !!o && o.__vinayVaultMap === true; } catch (e) { return false; }
 }
-function latestOf(rows) {
+function isImageRow(p) {
+  return (p.category || "") === IMAGE_CATEGORY;
+}
+/* A tombstone is the "delete" marker row: {"__vinayVaultDeleted": true, ...}.
+   It is never rendered as content — it only marks its group deleted. */
+function isTombstoneRow(p) {
+  try { const o = JSON.parse(p.content || ""); return !!o && o.__vinayVaultDeleted === true; } catch (e) { return false; }
+}
+function latestVisible(rows) {
   const byKey = {};
   rows.forEach(p => {
     const k = groupKey(p), cur = byKey[k];
     if (!cur || (p.created_at || "") > (cur.created_at || "") ||
         ((p.created_at || "") === (cur.created_at || "") && Number(p.id) > Number(cur.id))) byKey[k] = p;
   });
-  return Object.values(byKey).sort((a, b) =>
+  return Object.values(byKey)
+    .filter(p => !isTombstoneRow(p))
+    .sort((a, b) =>
+      (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
+}
+function latestNotes() { return latestVisible(allPosts.filter(p => !isMapRow(p) && !isImageRow(p))); }
+function latestMaps() {
+  /* Filter by category, NOT by isMapRow: a deleted map's tombstone row is
+     not a map row (its content is tombstone JSON), so filtering on
+     isMapRow first would drop the tombstone and resurrect the map. */
+  return latestVisible(allPosts.filter(p => (p.category || "") === MAP_CATEGORY));
+}
+function latestImages() { return latestVisible(allPosts.filter(isImageRow)); }
+/* Groups whose newest row is a tombstone — the Trash contents. */
+function latestDeleted() {
+  const byKey = {};
+  allPosts.forEach(p => {
+    const k = groupKey(p), cur = byKey[k];
+    if (!cur || (p.created_at || "") > (cur.created_at || "") ||
+        ((p.created_at || "") === (cur.created_at || "") && Number(p.id) > Number(cur.id))) byKey[k] = p;
+  });
+  return Object.values(byKey).filter(isTombstoneRow).sort((a, b) =>
     (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
 }
-function latestNotes() { return latestOf(allPosts.filter(p => !isMapRow(p))); }
-function latestMaps() { return latestOf(allPosts.filter(isMapRow)); }
+/* The newest NON-tombstone row of a group — what Restore brings back. */
+function lastLiveVersionOf(tombstoneRow) {
+  const k = groupKey(tombstoneRow);
+  return allPosts
+    .filter(p => groupKey(p) === k && !isTombstoneRow(p))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id))[0] || null;
+}
 function versionsOf(row) {
   const k = groupKey(row);
   return allPosts
-    .filter(p => groupKey(p) === k && !isMapRow(p))
+    .filter(p => groupKey(p) === k && !isMapRow(p) && !isTombstoneRow(p))
     .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
 }
 function mapVersionsOf(row) {
   const k = groupKey(row);
   return allPosts
-    .filter(p => groupKey(p) === k && isMapRow(p))
+    .filter(p => groupKey(p) === k && isMapRow(p) && !isTombstoneRow(p))
     .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
 }
 
@@ -243,19 +302,38 @@ function renderPosts() {
   grid.innerHTML = list.map(p => {
     const cat = esc(p.category || "General");
     const versions = versionsOf(p).length;
-    return '<article class="post-card" data-id="' + esc(p.id) + '" tabindex="0" role="button" aria-label="Open note: ' + esc(p.title || "Untitled") + '">' +
+    return '<article class="post-card" data-id="' + esc(p.id) + '" tabindex="0" role="button" aria-label="Open note in a new tab: ' + esc(p.title || "Untitled") + '">' +
       '<span class="chip">' + cat + "</span>" +
       "<h3>" + esc(p.title || "Untitled") + "</h3>" +
       "<p>" + esc(excerpt(p.content, 140)) + "</p>" +
       '<p class="post-meta">' + esc(fmtDate(p.created_at)) + " &bull; " + esc(readingTime(p.content)) +
       (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
+      '<div class="actions">' +
+      '<button type="button" class="link-btn" data-open-here="' + esc(p.id) + '">Open here</button>' +
+      '<button type="button" class="link-btn danger" data-del-note="' + esc(p.id) + '">Delete</button>' +
+      "</div>" +
       "</article>";
   }).join("");
+  /* Primary click opens the note in a NEW browser tab; "Open here" reads it
+     on this page instead. Buttons stop propagation so they don't also open
+     a tab. Keyboard: Enter/Space on the card itself opens a new tab too. */
   grid.querySelectorAll(".post-card").forEach(card => {
-    const open = () => openDetail(Number(card.dataset.id));
-    card.addEventListener("click", open);
-    card.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } });
+    const openNew = () => openDetailInNewTab(Number(card.dataset.id));
+    card.addEventListener("click", openNew);
+    card.addEventListener("keydown", e => {
+      if (e.target !== card) return; // a button inside the card handles its own keys
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNew(); }
+    });
   });
+  grid.querySelectorAll("[data-open-here]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    openDetail(Number(b.dataset.openHere));
+  }));
+  grid.querySelectorAll("[data-del-note]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.delNote));
+    if (row) softDeleteRow(row);
+  }));
 }
 
 /* ---------------- note detail view (deep-linkable: #note-<id>) ---------------- */
@@ -265,7 +343,7 @@ function detailUrl(id) {
 function openDetail(id, opts) {
   opts = opts || {};
   const row = allPosts.find(x => Number(x.id) === id);
-  if (!row) {
+  if (!row || isTombstoneRow(row)) {
     if (!opts.fromHash) logActivity("[!] note #" + id + " not found in the vault");
     return false;
   }
@@ -327,16 +405,33 @@ function closeDetail() {
   if ((location.hash || "").match(/^#note-/)) location.hash = "blog";
 }
 
-/* Deep links: #note-<id> opens that note; any other hash closes the detail view. */
+/* Deep links: #note-<id> opens that note; #map-<id> opens that map in the
+   builder; any other hash closes the detail view. A fresh tab opened on a
+   #note- or #map- link loads straight into that item (routeFromHash runs
+   after the first vault sync). */
 function routeFromHash() {
-  const m = (location.hash || "").match(/^#note-(\d+)$/);
+  const hash = location.hash || "";
+  const m = hash.match(/^#note-(\d+)$/);
   if (m) {
     const id = Number(m[1]);
     if (currentDetailId === id && !$("detailView").hidden) return;
     if (!openDetail(id, { fromHash: true })) logActivity("[!] link target #note-" + id + " not found in the vault");
-  } else if (!$("detailView").hidden) {
-    hideDetailOnly();
+    return;
   }
+  const mm = hash.match(/^#map-(\d+)$/);
+  if (mm) {
+    const id = Number(mm[1]);
+    const row = allPosts.find(x => Number(x.id) === id);
+    if (row && isMapRow(row)) {
+      if (!$("detailView").hidden) hideDetailOnly();
+      openMap(row);
+      $("maps").scrollIntoView({ behavior: "smooth" });
+    } else {
+      logActivity("[!] link target #map-" + id + " not found in the vault");
+    }
+    return;
+  }
+  if (!$("detailView").hidden) hideDetailOnly();
 }
 
 async function copyDetailLink() {
@@ -355,9 +450,13 @@ async function copyDetailLink() {
     ta.remove();
   }
 }
-function openDetailInNewTab() {
-  if (!currentDetailId) return;
-  window.open(detailUrl(currentDetailId), "_blank");
+/* Open a note's detail page in a NEW browser tab. With no id, opens the
+   note currently in the detail view. The new tab loads from the #note-<id>
+   hash, so it opens straight into the note. */
+function openDetailInNewTab(id) {
+  const target = id || currentDetailId;
+  if (!target) return;
+  window.open(detailUrl(target), "_blank");
 }
 
 /* Markdown export for a single note (copy) and for the whole vault (download). */
@@ -384,9 +483,11 @@ function downloadFile(filename, text, mime) {
 }
 function exportNotesJSON() {
   const notes = latestNotes();
-  if (!notes.length && !latestMaps().length) { logActivity("[!] export aborted — vault is empty"); return; }
-  downloadFile("vinay-vault-notes.json", JSON.stringify(latestNotes().concat(latestMaps()), null, 2), "application/json");
-  logActivity("[+] exported " + notes.length + " notes as JSON");
+  const maps = latestMaps();
+  const images = latestImages();
+  if (!notes.length && !maps.length && !images.length) { logActivity("[!] export aborted — vault is empty"); return; }
+  downloadFile("vinay-vault-notes.json", JSON.stringify(notes.concat(maps, images), null, 2), "application/json");
+  logActivity("[+] exported " + notes.length + " notes, " + maps.length + " maps and " + images.length + " images as JSON");
 }
 function exportNotesMD() {
   const notes = latestNotes();
@@ -409,6 +510,70 @@ async function copyCurrentAsMarkdown() {
     catch (err) { $("detailStatus").textContent = "Copy failed — select the note text manually."; $("detailStatus").classList.add("error"); }
     ta.remove();
   }
+}
+
+/* ---------------- soft delete (tombstones) + Trash ----------------
+   The publishable key cannot DELETE rows, so "delete" INSERTS a TOMBSTONE
+   version: a new row with the same title+category whose content is JSON
+   {"__vinayVaultDeleted": true, "deletedAt": ISO, "previousId": <id>}.
+   Lists, stats, search and the palette skip groups whose newest row is a
+   tombstone (see latestVisible); Trash lists those groups and Restore
+   inserts a new version carrying the last live content, so the item
+   reappears exactly as it was. The rows stay in the database — permanent
+   removal is via the Supabase dashboard Table Editor. NEVER add .update()
+   or .delete() calls here: the anon key cannot do them (see header). */
+function tombstoneContent(previousId) {
+  return JSON.stringify({ __vinayVaultDeleted: true, deletedAt: new Date().toISOString(), previousId: previousId });
+}
+async function softDeleteRow(row) {
+  if (!row) return;
+  const kind = isMapRow(row) ? "map" : isImageRow(row) ? "image" : "note";
+  if (!confirm("Delete this " + kind + " \"" + (row.title || "Untitled") + "\"? It will move to Trash — you can restore it from there. (The row stays in the database; permanent removal is via the Supabase dashboard.)")) return;
+  if (!supabaseClient) { alert("Supabase is not available — nothing was deleted."); return; }
+  const live = allPosts
+    .filter(p => groupKey(p) === groupKey(row) && !isTombstoneRow(p))
+    .sort((a, b) => (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
+  const prevId = live[0] ? Number(live[0].id) : Number(row.id);
+  const { error } = await insertNote(row.title || "Untitled", tombstoneContent(prevId), row.category || "General");
+  if (error) {
+    console.error(error);
+    alert("Delete failed: " + (error.message || "check console / Supabase permissions."));
+    logActivity("[!] delete failed — " + (error.message || "supabase error"));
+    return;
+  }
+  if (currentDetailRow && groupKey(currentDetailRow) === groupKey(row)) closeDetail();
+  await fetchPosts();
+  logActivity("[-] deleted (to Trash): \"" + (row.title || "Untitled") + "\" [" + (row.category || "General") + "]");
+}
+async function restoreRow(tombstoneRow) {
+  const live = lastLiveVersionOf(tombstoneRow);
+  if (!live) { alert("Nothing to restore — no earlier version of this item was found."); return; }
+  if (!supabaseClient) { alert("Supabase is not available — nothing was restored."); return; }
+  const { error } = await insertNote(live.title || "Untitled", live.content || "", live.category || "General");
+  if (error) {
+    console.error(error);
+    alert("Restore failed: " + (error.message || "check console / Supabase permissions."));
+    logActivity("[!] restore failed — " + (error.message || "supabase error"));
+    return;
+  }
+  await fetchPosts();
+  logActivity("[+] restored from Trash: \"" + (live.title || "Untitled") + "\"");
+}
+function renderTrashList() {
+  const deleted = latestDeleted();
+  $("trashEmpty").hidden = deleted.length !== 0;
+  $("trashList").innerHTML = deleted.map(row => {
+    let deletedAt = row.created_at;
+    try { deletedAt = JSON.parse(row.content || "").deletedAt || row.created_at; } catch (e) { /* keep created_at */ }
+    const kind = row.category === MAP_CATEGORY ? "Map" : row.category === IMAGE_CATEGORY ? "Image" : "Note";
+    return '<div class="trash-item"><div><strong>' + esc(row.title || "Untitled") + '</strong> <span class="chip">' + esc(row.category || "General") + "</span>" +
+      '<div class="trash-meta">' + kind + " &bull; deleted " + esc(fmtDate(deletedAt)) + " " + esc(fmtTime(deletedAt)) + "</div></div>" +
+      '<div class="actions"><button type="button" class="btn secondary small" data-restore="' + esc(row.id) + '">&#8618; Restore</button></div></div>';
+  }).join("");
+  $("trashList").querySelectorAll("[data-restore]").forEach(b => b.addEventListener("click", () => {
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.restore));
+    if (row) restoreRow(row);
+  }));
 }
 
 /* Category tabs + the original category grid both filter posts. */
@@ -735,6 +900,120 @@ function bindDetailImages() {
   });
 }
 
+/* ---------------- Images gallery ----------------
+   Personal lab images. Each image is a Supabase note in category "Images"
+   whose content is one Markdown image line: ![title](src). Uploads reuse
+   downscaleImage() (max 1200px longest side, JPEG 0.8, ~2MB cap). Images
+   never appear in the Knowledge Base grid (see latestNotes); they live
+   here, with their own detail view via #note-<id> like any other note. */
+let pendingGalleryDataUrl = null;
+let pendingGalleryName = "";
+function firstImageIn(content) {
+  const m = String(content || "").match(/!\[([^\]]*)\]\(([^)\s]+)\)/);
+  return m ? { alt: m[1], src: m[2] } : null;
+}
+function setImgGalleryStatus(msg, isError) {
+  const el = $("imgGalleryStatus");
+  el.textContent = msg;
+  el.classList.toggle("error", !!isError);
+}
+function renderImagesList() {
+  const images = latestImages();
+  $("imagesEmpty").hidden = images.length !== 0;
+  $("imagesGrid").innerHTML = images.map(row => {
+    const img = firstImageIn(row.content);
+    const versions = versionsOf(row).length;
+    return '<article class="image-card" data-id="' + esc(row.id) + '">' +
+      (img
+        ? '<img src="' + esc(img.src) + '" alt="' + esc(row.title || "Image") + '" loading="lazy" data-img-open="' + esc(row.id) + '" />'
+        : '<div class="image-missing">[!] image could not be read</div>') +
+      "<h3>" + esc(row.title || "Untitled image") + "</h3>" +
+      '<p>' + esc(fmtDate(row.created_at)) + (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
+      '<div class="actions">' +
+      '<button type="button" class="link-btn" data-img-view="' + esc(row.id) + '">View</button>' +
+      '<button type="button" class="link-btn" data-img-tab="' + esc(row.id) + '">&#8599; New tab</button>' +
+      '<button type="button" class="link-btn" data-img-md="' + esc(row.id) + '">Copy Markdown</button>' +
+      '<button type="button" class="link-btn danger" data-img-del="' + esc(row.id) + '">Delete</button>' +
+      "</div></article>";
+  }).join("");
+  const openInLightbox = id => {
+    const row = allPosts.find(x => Number(x.id) === Number(id));
+    const img = row && firstImageIn(row.content);
+    if (img) openLightbox(img.src, row.title || img.alt || "");
+  };
+  $("imagesGrid").querySelectorAll("[data-img-open]").forEach(el =>
+    el.addEventListener("click", () => openInLightbox(el.dataset.imgOpen)));
+  $("imagesGrid").querySelectorAll("[data-img-view]").forEach(b =>
+    b.addEventListener("click", () => openInLightbox(b.dataset.imgView)));
+  $("imagesGrid").querySelectorAll("[data-img-tab]").forEach(b =>
+    b.addEventListener("click", () => openDetailInNewTab(Number(b.dataset.imgTab))));
+  $("imagesGrid").querySelectorAll("[data-img-md]").forEach(b => b.addEventListener("click", async () => {
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.imgMd));
+    if (!row) return;
+    const img = firstImageIn(row.content);
+    const md = "![" + (row.title || "image").replace(/[\]\n]/g, "") + "](" + (img ? img.src : "") + ")";
+    try {
+      await navigator.clipboard.writeText(md);
+      setImgGalleryStatus("[+] Image Markdown copied.");
+      logActivity("[+] copied image Markdown: " + (row.title || "Untitled"));
+    } catch (e) {
+      setImgGalleryStatus("[!] Copy failed — select the image text manually.", true);
+    }
+  }));
+  $("imagesGrid").querySelectorAll("[data-img-del]").forEach(b => b.addEventListener("click", () => {
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.imgDel));
+    if (row) softDeleteRow(row);
+  }));
+}
+async function handleGalleryFile(file) {
+  if (!file) return;
+  setImgGalleryStatus("[...] downscaling image…");
+  try {
+    const dataUrl = await downscaleImage(file);
+    pendingGalleryDataUrl = dataUrl;
+    pendingGalleryName = (file.name || "image").replace(/\.[^.]+$/, "");
+    if (!$("imgTitle").value.trim()) $("imgTitle").value = pendingGalleryName;
+    setImgGalleryStatus("[+] Image ready (" + (file.name || "image") + ") — hit Save image to vault.");
+  } catch (err) {
+    setImgGalleryStatus("[!] " + (err && err.message ? err.message : "Image could not be added."), true);
+  }
+}
+async function saveGalleryImage() {
+  const titleInput = ($("imgTitle").value || "").trim();
+  const urlInput = ($("imgUrlUpload").value || "").trim();
+  let src = null, name = titleInput;
+  if (pendingGalleryDataUrl) {
+    src = pendingGalleryDataUrl;
+    name = name || pendingGalleryName || "Untitled image";
+  } else if (urlInput) {
+    if (!/^https?:\/\/.+/i.test(urlInput)) {
+      setImgGalleryStatus("[!] That is not a valid image URL — it must start with http:// or https://", true);
+      return;
+    }
+    src = urlInput;
+    name = name || "Untitled image";
+  } else {
+    setImgGalleryStatus("[!] Pick a file to upload, or paste an image URL, first.", true);
+    return;
+  }
+  if (!supabaseClient) { setImgGalleryStatus("[!] Supabase is not available — the image was not saved.", true); return; }
+  setImgGalleryStatus("[...] saving image to vault...");
+  const content = "![" + name.replace(/[\]\n]/g, "") + "](" + src + ")";
+  const { data, error } = await insertNote(name, content, IMAGE_CATEGORY);
+  if (error) {
+    console.error(error);
+    setImgGalleryStatus("[!] SAVE FAILED: " + (error.message || "check console / Supabase permissions."), true);
+    logActivity("[!] image save failed — " + (error.message || "supabase error"));
+    return;
+  }
+  pendingGalleryDataUrl = null; pendingGalleryName = "";
+  $("imgTitle").value = ""; $("imgUrlUpload").value = ""; $("imgFileUpload").value = "";
+  setImgGalleryStatus("[+] Image \"" + name + "\" saved to the Images gallery.");
+  logActivity("[+] image saved: \"" + name + "\" [Images]");
+  await fetchPosts();
+  $("images").scrollIntoView({ behavior: "smooth" });
+}
+
 /* ---------------- quick private note (original behaviour) ---------------- */
 async function saveNote() {
   const noteInput = $("noteInput");
@@ -886,6 +1165,7 @@ function updateStats() {
   const maps = latestMaps();
   $("statPosts").textContent = notes.length;
   $("statMaps").textContent = maps.length;
+  $("statImages").textContent = latestImages().length;
   $("statTasks").textContent = tasks.filter(t => t.status !== "done").length;
   $("statDrafts").textContent = loadDrafts().length;
   const perCat = {};
@@ -954,12 +1234,15 @@ function startMatrixRain() {
   const draw = ts => {
     if (ts - last > 66) { // ~15 fps — light on CPU
       last = ts;
-      ctx.fillStyle = "rgba(2, 5, 3, 0.14)";
+      // Rain colours follow the theme: bright green on the dark theme,
+      // deeper green on the light theme (the hero background is light there).
+      const dark = currentTheme() === "dark";
+      ctx.fillStyle = dark ? "rgba(2, 5, 3, 0.14)" : "rgba(238, 244, 236, 0.16)";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.font = "15px monospace";
       for (let i = 0; i < drops.length; i++) {
         const ch = chars[Math.floor(Math.random() * chars.length)];
-        ctx.fillStyle = Math.random() > 0.975 ? "#7dffa0" : "#00c832";
+        ctx.fillStyle = Math.random() > 0.975 ? (dark ? "#7dffa0" : "#0a7d2c") : (dark ? "#00c832" : "#2e9e4a");
         ctx.fillText(ch, i * 18, drops[i] * 18);
         if (drops[i] * 18 > canvas.height && Math.random() > 0.98) drops[i] = 0;
         drops[i]++;
@@ -976,6 +1259,8 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Dashboard", run: () => scrollToId("dashboard") },
   { tag: "go", label: "Go to Knowledge Base", run: () => scrollToId("blog") },
   { tag: "go", label: "Go to Network Maps", run: () => scrollToId("maps") },
+  { tag: "go", label: "Go to Images", run: () => scrollToId("images") },
+  { tag: "go", label: "Go to Trash", run: () => scrollToId("trash") },
   { tag: "go", label: "Go to Write a Post", run: () => scrollToId("write") },
   { tag: "go", label: "Go to Tasks", run: () => scrollToId("tasks") },
   { tag: "go", label: "Go to Cyber Lab", run: () => scrollToId("lab") },
@@ -984,6 +1269,7 @@ const PALETTE_COMMANDS = [
   { tag: "new", label: "New Task", run: () => { scrollToId("tasks"); setTimeout(() => $("taskTitle").focus(), 400); } },
   { tag: "new", label: "New Draft (long-form editor)", run: () => { scrollToId("write"); setTimeout(() => $("postTitle").focus(), 400); } },
   { tag: "new", label: "New Network Map", run: () => { newMap(); scrollToId("maps"); } },
+  { tag: "new", label: "New Image — upload a lab photo", run: () => { scrollToId("images"); setTimeout(() => $("imgTitle").focus(), 400); } },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
   { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
   { tag: "filter", label: "Show all notes", run: () => { setCategory("All"); scrollToId("blog"); } }
@@ -1012,8 +1298,12 @@ function paletteMatches(query) {
     .filter(m => !q || (m.title || "").toLowerCase().includes(q))
     .slice(0, 4)
     .map(m => ({ tag: "map", label: (m.title || "Untitled map") + " — Network Map", run: () => { openMap(m); scrollToId("maps"); } }));
+  const imageItems = latestImages()
+    .filter(m => !q || (m.title || "").toLowerCase().includes(q))
+    .slice(0, 4)
+    .map(m => ({ tag: "image", label: (m.title || "Untitled image") + " — Image", run: () => { setCategory("All"); openDetail(Number(m.id)); } }));
   const cmdItems = PALETTE_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.tag.includes(q));
-  return cmdItems.concat(noteItems, mapItems);
+  return cmdItems.concat(noteItems, mapItems, imageItems);
 }
 function renderPalette(query) {
   paletteItems = paletteMatches(query);
@@ -1344,6 +1634,14 @@ async function saveMap() {
   setMapStatus("[+] Map \"" + name + "\" saved to the vault (Network Maps). Saving again later creates a new version — older versions stay in the vault.");
   logActivity("[+] map saved: \"" + name + "\"");
 }
+/* A map's own link: #map-<id> opens it in the builder, in any tab. */
+function mapUrl(id) {
+  return location.origin + location.pathname + "#map-" + id;
+}
+function openMapInNewTab(id) {
+  if (!id) return;
+  window.open(mapUrl(id), "_blank");
+}
 function renderMapsList() {
   const maps = latestMaps();
   $("mapsCount").textContent = maps.length ? "(" + maps.length + " saved)" : "";
@@ -1353,25 +1651,48 @@ function renderMapsList() {
     const nodes = parsed ? parsed.nodes.length : 0;
     const links = parsed ? parsed.links.length : 0;
     const versions = mapVersionsOf(row).length;
-    return '<article class="map-card" data-id="' + esc(row.id) + '">' +
+    return '<article class="map-card" data-id="' + esc(row.id) + '" tabindex="0" role="button" aria-label="Open map in a new tab: ' + esc(row.title || "Untitled map") + '">' +
       '<h3>' + esc(row.title || "Untitled map") + "</h3>" +
       '<p>' + nodes + " device" + (nodes === 1 ? "" : "s") + " &bull; " + links + " link" + (links === 1 ? "" : "s") +
       " &bull; " + esc(fmtDate(row.created_at)) + (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
       '<div class="actions">' +
       '<button type="button" class="link-btn" data-open-map="' + esc(row.id) + '">Open / Edit</button>' +
+      '<button type="button" class="link-btn" data-map-tab="' + esc(row.id) + '">&#8599; New tab</button>' +
       '<button type="button" class="link-btn" data-export-map="' + esc(row.id) + '">Export JSON</button>' +
+      '<button type="button" class="link-btn danger" data-del-map="' + esc(row.id) + '">Delete</button>' +
       "</div></article>";
   }).join("");
-  $("mapsList").querySelectorAll("[data-open-map]").forEach(b => b.addEventListener("click", () => {
+  /* Primary click opens the map in a NEW browser tab; "Open / Edit" loads it
+     into the builder on this page instead. Buttons stop propagation. */
+  $("mapsList").querySelectorAll(".map-card").forEach(card => {
+    const openNew = () => openMapInNewTab(Number(card.dataset.id));
+    card.addEventListener("click", openNew);
+    card.addEventListener("keydown", e => {
+      if (e.target !== card) return; // a button inside the card handles its own keys
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNew(); }
+    });
+  });
+  $("mapsList").querySelectorAll("[data-open-map]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.openMap));
     if (row) { openMap(row); $("maps").scrollIntoView({ behavior: "smooth" }); }
   }));
-  $("mapsList").querySelectorAll("[data-export-map]").forEach(b => b.addEventListener("click", () => {
+  $("mapsList").querySelectorAll("[data-map-tab]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    openMapInNewTab(Number(b.dataset.mapTab));
+  }));
+  $("mapsList").querySelectorAll("[data-export-map]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.exportMap));
     if (!row) return;
     downloadFile("vinay-vault-map-" + (row.title || "map").replace(/[^a-z0-9-_]+/gi, "-").toLowerCase() + ".json",
       JSON.stringify(parseMapRow(row) || {}, null, 2), "application/json");
     logActivity("[+] exported map as JSON: " + (row.title || "Untitled map"));
+  }));
+  $("mapsList").querySelectorAll("[data-del-map]").forEach(b => b.addEventListener("click", e => {
+    e.stopPropagation();
+    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.delMap));
+    if (row) softDeleteRow(row);
   }));
 }
 function exportCurrentMapJSON() {
@@ -1431,8 +1752,42 @@ async function exportCurrentMapPNG() {
   }
 }
 
+/* ---------------- theme (dark hacker default / light professional) ----------------
+   Choice persists in localStorage ("vv_theme") and is applied before first
+   paint by the tiny inline script in <head>, so there is no dark/light
+   flash on load. The toggle flips html[data-theme]; every colour on the
+   site comes from CSS variables in style.css, so notes, detail views,
+   maps, Images, lightbox, palette, Trash, Tasks and stats all follow it.
+   Default is the dark hacker theme. */
+function currentTheme() {
+  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+}
+function applyTheme(theme) {
+  const t = theme === "light" ? "light" : "dark";
+  document.documentElement.setAttribute("data-theme", t);
+  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* private mode — choice just won't stick */ }
+  const btn = $("themeToggleBtn");
+  if (btn) {
+    const toLight = t === "dark";
+    btn.textContent = toLight ? "☀ LIGHT" : "☾ DARK";
+    btn.setAttribute("aria-label", toLight ? "Switch to light theme" : "Switch to dark theme");
+    btn.title = toLight ? "Switch to light theme" : "Switch to dark theme";
+  }
+}
+function initTheme() {
+  let saved = null;
+  try { saved = localStorage.getItem(THEME_KEY); } catch (e) { saved = null; }
+  applyTheme(saved === "light" ? "light" : "dark");
+  const btn = $("themeToggleBtn");
+  if (btn) btn.addEventListener("click", () => {
+    applyTheme(currentTheme() === "dark" ? "light" : "dark");
+    logActivity("[>] theme: " + currentTheme() + " mode");
+  });
+}
+
 /* ---------------- init ---------------- */
 document.addEventListener("DOMContentLoaded", () => {
+  initTheme();
   buildCategoryUI();
   renderDrafts();
   renderTasks();
@@ -1452,8 +1807,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (latest) openDetail(Number(latest.id));
   });
   $("detailCopyLinkBtn").addEventListener("click", copyDetailLink);
-  $("detailOpenTabBtn").addEventListener("click", openDetailInNewTab);
+  $("detailOpenTabBtn").addEventListener("click", () => openDetailInNewTab());
   $("detailCopyMdBtn").addEventListener("click", copyCurrentAsMarkdown);
+  $("detailDeleteBtn").addEventListener("click", () => { if (currentDetailRow) softDeleteRow(currentDetailRow); });
   // Hash routing for deep links (#note-<id>)
   window.addEventListener("hashchange", routeFromHash);
   // Lightbox
@@ -1487,6 +1843,9 @@ document.addEventListener("DOMContentLoaded", () => {
   $("taskForm").addEventListener("submit", addTask);
   ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id =>
     $(id).addEventListener("input", renderTasks));
+  // Images gallery
+  $("imgFileUpload").addEventListener("change", e => { handleGalleryFile(e.target.files && e.target.files[0]); });
+  $("imgUploadBtn").addEventListener("click", saveGalleryImage);
   // Network Maps
   $("mapAddDeviceBtn").addEventListener("click", addMapDevice);
   $("mapModeSelectBtn").addEventListener("click", () => setMapMode("select"));

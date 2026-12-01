@@ -23,6 +23,28 @@ stuck open covering the whole site (bug found 2026-11-30, fixed the same
 day). Every overlay on the site (palette, lightbox, detail view, panels)
 relies on this rule.
 
+## Theme — dark hacker / light professional
+
+A **☀ LIGHT / ☾ DARK** toggle button sits in the header, next to the
+command-palette button, always visible. **Dark hacker is the default.**
+The light theme is a proper polished professional variant, not a plain
+white page: same terminal/monospace character and green accents, but on
+a light paper background (`#eef4ec`) with darker greens (`#00731f`) and
+cyan (`#00707f`) so text stays readable everywhere.
+
+- The choice persists in **localStorage under `vv_theme`** and sticks
+  across visits and new tabs. It is also applied before first paint by a
+  tiny inline script in `<head>`, so there is no dark/light flash on load.
+- Every colour on the site comes from CSS variables (`:root` for dark,
+  `html[data-theme="light"]` overrides for light), so notes, detail
+  views, the map builder, Images gallery, lightbox, command palette,
+  Trash, Tasks and stats all follow the theme. Filled green buttons use
+  `--on-green` for their text (near-black on dark, white on light).
+- Deliberately dark in both themes: the **map canvas** and the **terminal
+  panels** (console surfaces — their green-on-black text is designed for
+  them) and the **lightbox / palette overlays** (dimming layers). The
+  matrix rain in the hero switches to deeper greens on the light theme.
+
 ## Quick capture — the point of the site
 
 **NEW INTEL** sits right on the dashboard, front and centre: title + category
@@ -39,12 +61,21 @@ The same Supabase insert is used by **Write a Post → Publish to Vault**
 (long-form editor), by **Quick Private Note** (General note, as before), and
 by **Network Maps → Save map** (see below).
 
-## Note detail view — open a note in its own tab
+## Note detail view — opens in a new tab by default
 
-Clicking any note card (or a note in the command palette) opens a **detail
-view for that one note**: title, category, date, reading time, a version
-badge, the fully rendered body (collapsible sections, images, links), a
-References list, action buttons, and a History of older versions.
+**Clicking any note card opens that note in a new browser tab** — the
+card's primary click calls `window.open()` with the note's own URL
+(`#note-<id>`), so the detail page loads fresh in that tab from the hash,
+with its own Back button. Each card also has **"Open here"** to read the
+note on the same page instead, and **"Delete"** to move it to Trash (see
+below). Map cards work the same way: click opens the map in a new tab
+(`#map-<id>`, which loads it into the builder), "Open / Edit" loads it
+here instead.
+
+The detail view itself shows: title, category, date, reading time, a
+version badge, the fully rendered body (collapsible sections, images,
+links), a References list, action buttons, and a History of older
+versions.
 
 **Deep links:** opening a note sets the URL hash to `#note-<id>` (e.g.
 `https://vinaybandaru.com/#note-5`). The site reads that hash on load and
@@ -52,7 +83,33 @@ opens the note straight away — so a note can be opened in a real separate
 browser tab, bookmarked, and linked to. The detail view has **Copy link**
 (copies the `#note-<id>` URL) and **Open in new tab** buttons, and the
 **Back** button (and the browser Back button) returns to the note list.
-Works for the existing notes (ids 2, 3, 5) as well as new ones.
+Works for the existing notes (ids 2, 3, 5) as well as new ones. Maps have
+the same treatment with `#map-<id>` links.
+
+## Deleting — soft delete (tombstones), read this first
+
+**There is no hard delete on the site, because the key cannot do one.**
+The publishable key can INSERT and READ the `notes` table, but it cannot
+update or delete rows (Supabase RLS — proven 2026-11-30). So the site
+**never** calls `.update()` or `.delete()` on `notes`. Instead, deleting
+works by **tombstone**:
+
+- **Delete** buttons live on note cards, in the note detail view, on map
+  cards, and on image cards. Clicking one asks for confirmation, then
+  INSERTS a new row with the same title + category whose content is
+  `{"__vinayVaultDeleted": true, "deletedAt": "<ISO timestamp>",
+  "previousId": <id of last live version>}`.
+- The list, detail view, stats, search and command palette all **skip**
+  any group whose newest row is a tombstone (see `latestVisible()` in
+  `script.js`) — the item simply disappears from the site.
+- **Trash** (`~/trash` in the nav) lists every deleted note, map and
+  image with its title, category and deleted date, and a **Restore**
+  button. Restore INSERTS a new version carrying the last non-deleted
+  content, so the item reappears exactly as it was.
+- **Honest limitation, shown in the Trash UI too:** the rows stay in the
+  Supabase database — "delete" only hides the item from the site. To
+  permanently erase a deleted item, remove its rows in the Supabase
+  dashboard Table Editor (or with a service-role key).
 
 ## Editing — versions, not overwrites (read this first)
 
@@ -85,10 +142,10 @@ Instead, editing works by **versions**:
   History.
 
 The code that enforces this lives in `script.js`: `groupKey()`,
-`latestOf()` / `latestNotes()`, `versionsOf()`, and `insertNote()` (insert
-with `.select()` so the new row's id is returned). There is deliberately
-no delete button for notes in the UI; delete rows from the Supabase
-dashboard Table Editor instead.
+`latestVisible()` / `latestNotes()`, `versionsOf()`, and `insertNote()`
+(insert with `.select()` so the new row's id is returned). Deleting uses
+the same insert path with a tombstone row — see "Deleting — soft delete"
+above; there is deliberately no `.update()` / `.delete()` call anywhere.
 
 ## Sub-parts — sections inside a note
 
@@ -112,10 +169,29 @@ dashboard Table Editor instead.
      A single image must stay under ~2 MB after downscaling; anything
      bigger is rejected with a clear error. (JPEG has no transparency, so
      transparent PNGs get a white background.)
-- Images render in the detail view (and in list excerpts as text only),
-  and **tapping/clicking an image opens it larger in a lightbox** (click
-  anywhere, or Esc, to close). Invalid image URLs are rendered as plain
-  text, never as broken images.
+## Images gallery — personal lab images
+
+A top-level section, **~/images** in the nav, with its own stat on the
+dashboard ("images").
+
+- **Add an image** two ways: **upload a file from the device** (downscaled
+  in the browser, same rules as editor images: max 1200px longest side,
+  JPEG 0.8, ~2 MB cap after downscaling, clear error) or **paste an image
+  URL**. Give it a title and hit **Save image to vault**.
+- Each image is saved as a Supabase note in category **"Images"** whose
+  content is one Markdown image line: `![title](src)`. Images never appear
+  in the Knowledge Base grid (like Network Maps, they are kept out by
+  `latestNotes()`), and they have their own detail view via `#note-<id>`.
+- The gallery shows thumbnails with title and date. Click a thumbnail (or
+  **View**) to see it large in the lightbox. Each card has **↗ New tab**
+  (opens its detail page in a new tab), **Copy Markdown** (copies the
+  `![title](src)` line), and **Delete** (soft delete, same tombstone
+  mechanism as notes).
+- The command palette (`Ctrl+K`) searches image titles too (tag `image`)
+  and has "Go to Images" / "New Image" commands.
+- Same version rule as notes: two images with the same title both land in
+  category "Images", so they would be treated as versions of one image —
+  give different images different titles.
 
 ## Reference links / URLs
 
@@ -172,7 +248,7 @@ stat on the dashboard ("network maps").
 ## What's in it (everything else, unchanged)
 
 - **Dashboard** — hero with typing title + matrix rain, live-status terminal
-  card, vault stats (total notes, network maps, open tasks, drafts,
+  card, vault stats (total notes, network maps, images, open tasks, drafts,
   categories used), per-category breakdown pills (click one to filter the
   Knowledge Base), and a terminal **activity log** line showing the last
   action with a timestamp.
@@ -183,12 +259,15 @@ stat on the dashboard ("network maps").
   All tab, a 12-tile category grid, and search. Cards show a `vN` marker
   when a note has more than one version. Maps are never listed here.
 - **Command palette** — press `Ctrl+K` / `Cmd+K` anywhere (or the ⌘K button)
-  to jump to any section (including Network Maps), start a new capture /
-  task / draft / map, export the vault, or search notes and maps by title.
-  ↑↓ + Enter, Esc closes.
+  to jump to any section (including Network Maps, Images and Trash), start
+  a new capture / task / draft / map / image, export the vault, or search
+  notes, maps and images by title. ↑↓ + Enter, Esc closes.
 - **Export** — download all notes as JSON or Markdown from the Knowledge
-  Base toolbar (latest versions only; map rows are included in the JSON
-  export and summarised in the Markdown export).
+  Base toolbar (latest versions only; map rows and image rows are included
+  in the JSON export; maps are summarised in the Markdown export).
+- **Theme toggle** — ☀ LIGHT / ☾ DARK in the header; dark hacker is the
+  default, light is a polished professional variant; the choice is stored
+  in localStorage (`vv_theme`). See "Theme" above.
 - **Write a Post** — the shared editor for new notes and edits (see above).
   **Save Draft** keeps it in this browser's localStorage; **Publish to
   Vault** inserts it into Supabase.
@@ -236,8 +315,10 @@ python3 -m http.server 8000
   above). Supabase write was verified 2026-11-30: insert works and reads
   back immediately — but delete does NOT work with the publishable key
   (REST DELETE by title and by id both return HTTP 200 with 0 rows
-  affected, `Content-Range: */*`; the row stays). Delete rows from the
-  Supabase dashboard Table Editor (or with a service-role key).
+  affected, `Content-Range: */*`; the row stays). Deleting on the site is
+  therefore a **soft delete (tombstone)** — see "Deleting" above. Delete
+  rows permanently from the Supabase dashboard Table Editor (or with a
+  service-role key).
 - The version system groups by (title, category): give genuinely different
   notes different titles, or they merge into one note's history.
 - Uploaded images live inside the note body as data URLs, so a note with
@@ -252,6 +333,10 @@ python3 -m http.server 8000
 - **Not browser-tested:** this build was verified with `node --check`,
   an HTML tag-balance check, and local-server curl checks only. The detail
   view hash routing, collapsible sections, lightbox, and map drag/connect
-  interactions were checked statically, not in a real browser — verify
-  them by hand after deploying (open a note, edit it, check History,
-  build a small map, save it, reload).
+  interactions were checked statically, not in a real browser — and neither
+  were the new-tab opening, the tombstone delete/restore flow, the Images
+  gallery upload, or the light theme (checked statically: every colour
+  comes from CSS variables, and the light overrides were reviewed by
+  inspection). Verify them by hand after deploying: open a note in a new
+  tab, delete and restore something, upload an image, and flip the theme
+  toggle and look at every section.
