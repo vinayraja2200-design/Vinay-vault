@@ -14,11 +14,12 @@
 try { var _vvTheme = localStorage.getItem("vv_theme"); if (_vvTheme === "light" || _vvTheme === "dark") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay dark */ }
 </script>
 <script>
-/* Skip the lock overlay's first paint when this tab already has a session
+/* Skip the lock overlay's first paint when a valid 1-hour session exists
    or the device was remembered — the real check still runs in script.js on
    load (initLock), so this only avoids a flash, never a bypass. */
 try {
-  var _vvSkipLock = sessionStorage.getItem("vv_session_v1") === "1";
+  var _vvSkipLock = false;
+  try { var _vvSes = JSON.parse(localStorage.getItem("vv_session_v1") || "null"); _vvSkipLock = !!(_vvSes && _vvSes.exp && Date.now() < _vvSes.exp); } catch (e3) {}
   if (!_vvSkipLock) {
     try { var _vvRem = JSON.parse(localStorage.getItem("vv_remember_v1") || "null"); _vvSkipLock = !!(_vvRem && _vvRem.exp && Date.now() < _vvRem.exp); } catch (e2) {}
   }
@@ -39,7 +40,7 @@ try {
     <a href="#maps">~/network-maps</a>
     <a href="#images">~/images</a>
     <a href="#trash">~/trash</a>
-    <a href="#write">~/write</a>
+    <a href="#new" target="_blank" rel="noopener">~/write</a>
     <a href="#tasks">~/tasks</a>
     <a href="#lab">~/cyber-lab</a>
     <a href="#portfolio">~/portfolio</a>
@@ -134,7 +135,7 @@ try {
 <!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
 <section class="section" id="blog">
   <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// the vault</span></h2>
-  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in a <strong>new browser tab</strong> — read it, edit it, add sections, images and reference links. Each card also has "Open here" to read it on this page instead, and "Delete" to move it to Trash. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
+  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in a <strong>new browser tab</strong> — read it, edit it, add sections, images and reference links, all in that tab. Each card also has "Delete" to move it to Trash. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
 
   <div class="search-row">
     <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
@@ -231,7 +232,7 @@ try {
   <h3 class="subheading">Saved maps <span class="hint" id="mapsCount"></span></h3>
   <div id="mapsList" class="maps-list"></div>
   <p class="empty-state" id="mapsEmpty">No maps saved yet — build one above and hit Save map.</p>
-  <p class="hint">Click a map card to open it in a new tab; "Open / Edit" loads it into the builder on this page instead.</p>
+  <p class="hint">Click a map card to open it in a new tab — it loads into the builder in that tab, where you edit and save it.</p>
 </section>
 
 <!-- ======================= IMAGES ======================= -->

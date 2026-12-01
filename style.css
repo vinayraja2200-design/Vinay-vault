@@ -578,6 +578,20 @@ details.note-section summary:hover { color: var(--green-soft); }
    or the device was remembered, so the overlay never flashes for them. */
 html[data-lock="skip"] #lockOverlay { display: none; }
 body.vv-locked { overflow: hidden; }
+/* New-note page (#new): this tab is just the editor — every other section
+   on the page is hidden until the note is saved (or the hash changes). */
+body.vv-new-note .hero,
+body.vv-new-note .capture-section,
+body.vv-new-note .cards,
+body.vv-new-note #blog,
+body.vv-new-note #maps,
+body.vv-new-note #images,
+body.vv-new-note #trash,
+body.vv-new-note #tasks,
+body.vv-new-note #lab,
+body.vv-new-note #portfolio,
+body.vv-new-note .note-section,
+body.vv-new-note footer { display: none; }
 .lock-overlay {
   position: fixed; inset: 0; z-index: 2000;
   display: flex; align-items: flex-start; justify-content: center;

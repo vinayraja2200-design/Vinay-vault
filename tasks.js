@@ -96,12 +96,16 @@ function taskAction(id, act) {
     tasks = tasks.filter(x => x.id !== id);
     persistTasks(); renderTasks(); logActivity("[-] task deleted: " + t.title); return;
   } else if (act === "post") {
-    exitEditMode();
-    $("postTitle").value = t.title;
-    $("postCategory").value = t.category || "General";
-    $("postBody").value = (t.notes ? t.notes + "\n\n" : "") + "# " + t.title + "\n";
-    setPostStatus("Task turned into a post draft — edit it, then Save Draft or Publish.");
-    $("write").scrollIntoView({ behavior: "smooth" });
+    /* A task turned into a post opens the blank-editor page in a NEW tab;
+       the draft travels via localStorage and the #new route picks it up. */
+    try {
+      localStorage.setItem(NEW_NOTE_PREFILL_KEY, JSON.stringify({
+        title: t.title,
+        category: t.category || "General",
+        body: (t.notes ? t.notes + "\n\n" : "") + "# " + t.title + "\n"
+      }));
+    } catch (e) {}
+    window.open(newNoteUrl(), "_blank");
     logActivity("[>] task turned into post draft: " + t.title);
     return;
   }

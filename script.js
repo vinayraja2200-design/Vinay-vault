@@ -29,9 +29,13 @@
    rows stay in the database — permanent removal is via the Supabase
    dashboard Table Editor. Images are notes in category "Images" whose
    content is one Markdown image line.
-   NEW TAB BY DEFAULT: clicking a note card or a map card opens that item
-   in a NEW browser tab (detailUrl / mapUrl with the #note-<id> / #map-<id>
-   hash); "Open here" / "Open / Edit" opens it on this page instead.
+   NEW TAB BY DEFAULT: opening anything — a note card, a map card, an image,
+   a palette result — opens that item in a NEW browser tab as its own page
+   (detailUrl / mapUrl with the #note-<id> / #map-<id> hash). Nothing opens
+   inline on the main page any more; the detail view, map builder and editor
+   you see are always inside the tab that item opened in. The NEW INTEL
+   quick-capture box stays inline for fast capture, and #new opens a blank
+   editor in a new tab.
    THEME: dark hacker theme is the default; the header toggle switches to
    a light professional theme. The choice persists in localStorage
    ("vv_theme") and is applied before first paint by the inline script in
@@ -309,14 +313,13 @@ function renderPosts() {
       '<p class="post-meta">' + esc(fmtDate(p.created_at)) + " &bull; " + esc(readingTime(p.content)) +
       (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
       '<div class="actions">' +
-      '<button type="button" class="link-btn" data-open-here="' + esc(p.id) + '">Open here</button>' +
       '<button type="button" class="link-btn danger" data-del-note="' + esc(p.id) + '">Delete</button>' +
       "</div>" +
       "</article>";
   }).join("");
-  /* Primary click opens the note in a NEW browser tab; "Open here" reads it
-     on this page instead. Buttons stop propagation so they don't also open
-     a tab. Keyboard: Enter/Space on the card itself opens a new tab too. */
+  /* Every way to open a note opens it in a NEW browser tab as its own page.
+     The Delete button stops propagation so it doesn't also open a tab.
+     Keyboard: Enter/Space on the card itself opens a new tab too. */
   grid.querySelectorAll(".post-card").forEach(card => {
     const openNew = () => openDetailInNewTab(Number(card.dataset.id));
     card.addEventListener("click", openNew);
@@ -325,10 +328,6 @@ function renderPosts() {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNew(); }
     });
   });
-  grid.querySelectorAll("[data-open-here]").forEach(b => b.addEventListener("click", e => {
-    e.stopPropagation();
-    openDetail(Number(b.dataset.openHere));
-  }));
   grid.querySelectorAll("[data-del-note]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.delNote));
@@ -390,7 +389,7 @@ function renderDetail(row) {
     "</li>"
   ).join("");
   $("detailHistoryList").querySelectorAll("[data-view-version]").forEach(b =>
-    b.addEventListener("click", () => openDetail(Number(b.dataset.viewVersion))));
+    b.addEventListener("click", () => openDetailInNewTab(Number(b.dataset.viewVersion))));
   $("detailStatus").textContent = "";
   bindDetailImages();
 }
@@ -411,6 +410,8 @@ function closeDetail() {
    after the first vault sync). */
 function routeFromHash() {
   const hash = location.hash || "";
+  if (hash === "#new") { enterNewNoteMode(); return; }
+  if (newNoteMode) exitNewNoteMode();
   const m = hash.match(/^#note-(\d+)$/);
   if (m) {
     const id = Number(m[1]);
@@ -457,6 +458,57 @@ function openDetailInNewTab(id) {
   const target = id || currentDetailId;
   if (!target) return;
   window.open(detailUrl(target), "_blank");
+}
+
+/* ---------------- new note in its own tab (#new) ----------------
+   Creating a note opens a blank editor as its own page in a NEW browser
+   tab — never inline on the main page. The tab loads on #new, which hides
+   every other section and shows only the Write editor (the same editor,
+   with sections / images / reference links). Saving inserts the note
+   exactly like publishPost always did; the tab then shows the saved note's
+   detail view. The NEW INTEL quick-capture box stays inline for fast
+   capture, and opening an existing item always goes to its own tab too. */
+const NEW_NOTE_PREFILL_KEY = "vv_new_note_prefill_v1";
+let newNoteMode = false;
+let newNotePrevTitle = "";
+function newNoteUrl() {
+  return location.origin + location.pathname + "#new";
+}
+function isNewNoteMode() { return newNoteMode; }
+function enterNewNoteMode() {
+  if (newNoteMode) return;
+  newNoteMode = true;
+  newNotePrevTitle = document.title;
+  document.title = "New note — Vinay Vault";
+  document.body.classList.add("vv-new-note");
+  hideDetailOnly();
+  exitEditMode();
+  $("postTitle").value = ""; $("postBody").value = "";
+  // A task turned into a post hands its draft over via localStorage.
+  try {
+    const raw = localStorage.getItem(NEW_NOTE_PREFILL_KEY);
+    if (raw) {
+      localStorage.removeItem(NEW_NOTE_PREFILL_KEY);
+      const pre = JSON.parse(raw);
+      if (pre) {
+        $("postTitle").value = pre.title || "";
+        $("postCategory").value = pre.category || "General";
+        $("postBody").value = pre.body || "";
+        setPostStatus("Task turned into a post draft — edit it, then Save Draft or Publish.");
+      }
+    }
+  } catch (e) {}
+  if (!$("postStatus").textContent) setPostStatus("New note — this tab is just the editor. Publish to save it to the vault, then this tab shows the saved note.");
+  window.scrollTo(0, 0);
+  setTimeout(() => $("postTitle").focus(), 50);
+  logActivity("[>] new note tab opened");
+}
+function exitNewNoteMode() {
+  if (!newNoteMode) return;
+  newNoteMode = false;
+  document.body.classList.remove("vv-new-note");
+  if (newNotePrevTitle) document.title = newNotePrevTitle;
+  setPostStatus("");
 }
 
 /* Markdown export for a single note (copy) and for the whole vault (download). */
@@ -771,7 +823,10 @@ async function publishPost(e) {
   }
   await fetchPosts();
   setCategory(category);
-  if (newId) openDetail(newId);
+  if (newId) {
+    if (isNewNoteMode()) exitNewNoteMode(); // this tab now shows the saved note
+    openDetail(newId);
+  }
   else $("blog").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -930,21 +985,16 @@ function renderImagesList() {
       "<h3>" + esc(row.title || "Untitled image") + "</h3>" +
       '<p>' + esc(fmtDate(row.created_at)) + (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
       '<div class="actions">' +
-      '<button type="button" class="link-btn" data-img-view="' + esc(row.id) + '">View</button>' +
       '<button type="button" class="link-btn" data-img-tab="' + esc(row.id) + '">&#8599; New tab</button>' +
       '<button type="button" class="link-btn" data-img-md="' + esc(row.id) + '">Copy Markdown</button>' +
       '<button type="button" class="link-btn danger" data-img-del="' + esc(row.id) + '">Delete</button>' +
       "</div></article>";
   }).join("");
-  const openInLightbox = id => {
-    const row = allPosts.find(x => Number(x.id) === Number(id));
-    const img = row && firstImageIn(row.content);
-    if (img) openLightbox(img.src, row.title || img.alt || "");
-  };
+  /* Clicking a thumbnail opens the image's own page in a NEW browser tab —
+     the lightbox is only for zooming a picture inside a note already open
+     in this tab. */
   $("imagesGrid").querySelectorAll("[data-img-open]").forEach(el =>
-    el.addEventListener("click", () => openInLightbox(el.dataset.imgOpen)));
-  $("imagesGrid").querySelectorAll("[data-img-view]").forEach(b =>
-    b.addEventListener("click", () => openInLightbox(b.dataset.imgView)));
+    el.addEventListener("click", () => openDetailInNewTab(Number(el.dataset.imgOpen))));
   $("imagesGrid").querySelectorAll("[data-img-tab]").forEach(b =>
     b.addEventListener("click", () => openDetailInNewTab(Number(b.dataset.imgTab))));
   $("imagesGrid").querySelectorAll("[data-img-md]").forEach(b => b.addEventListener("click", async () => {
@@ -1125,7 +1175,7 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Portfolio", run: () => scrollToId("portfolio") },
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => { scrollToId("quick-capture"); setTimeout(() => $("qcTitle").focus(), 400); } },
   { tag: "new", label: "New Task", run: () => { scrollToId("tasks"); setTimeout(() => $("taskTitle").focus(), 400); } },
-  { tag: "new", label: "New Draft (long-form editor)", run: () => { scrollToId("write"); setTimeout(() => $("postTitle").focus(), 400); } },
+  { tag: "new", label: "New Draft (long-form editor)", run: () => window.open(newNoteUrl(), "_blank") },
   { tag: "new", label: "New Network Map", run: () => { newMap(); scrollToId("maps"); } },
   { tag: "new", label: "New Image — upload a lab photo", run: () => { scrollToId("images"); setTimeout(() => $("imgTitle").focus(), 400); } },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
@@ -1148,18 +1198,19 @@ function closePalette() { $("paletteOverlay").hidden = true; }
 function paletteMatches(query) {
   const q = query.trim().toLowerCase();
   const matchesText = p => !q || (p.title + " " + (p.content || "") + " " + (p.category || "")).toLowerCase().includes(q);
+  /* Palette results open their item in a NEW browser tab as its own page. */
   const noteItems = latestNotes()
     .filter(matchesText)
     .slice(0, 8)
-    .map(p => ({ tag: "note", label: (p.title || "Untitled") + " — " + (p.category || "General"), run: () => { setCategory("All"); openDetail(Number(p.id)); } }));
+    .map(p => ({ tag: "note", label: (p.title || "Untitled") + " — " + (p.category || "General"), run: () => openDetailInNewTab(Number(p.id)) }));
   const mapItems = latestMaps()
     .filter(m => !q || (m.title || "").toLowerCase().includes(q))
     .slice(0, 4)
-    .map(m => ({ tag: "map", label: (m.title || "Untitled map") + " — Network Map", run: () => { openMap(m); scrollToId("maps"); } }));
+    .map(m => ({ tag: "map", label: (m.title || "Untitled map") + " — Network Map", run: () => openMapInNewTab(Number(m.id)) }));
   const imageItems = latestImages()
     .filter(m => !q || (m.title || "").toLowerCase().includes(q))
     .slice(0, 4)
-    .map(m => ({ tag: "image", label: (m.title || "Untitled image") + " — Image", run: () => { setCategory("All"); openDetail(Number(m.id)); } }));
+    .map(m => ({ tag: "image", label: (m.title || "Untitled image") + " — Image", run: () => openDetailInNewTab(Number(m.id)) }));
   const cmdItems = PALETTE_COMMANDS.filter(c => !q || c.label.toLowerCase().includes(q) || c.tag.includes(q));
   return cmdItems.concat(noteItems, mapItems, imageItems);
 }
@@ -1268,13 +1319,14 @@ function initTheme() {
    TOTP secret is generated randomly in the browser at setup time. */
 
 const LOCK_KEY = "vv_lock_v1";            // encrypted lock config
-const LOCK_SESSION_KEY = "vv_session_v1"; // per-tab unlock flag
+const LOCK_SESSION_KEY = "vv_session_v1"; // 1-hour unlock session, shared across tabs
 const LOCK_REMEMBER_KEY = "vv_remember_v1"; // 30-day device token
 const LOCK_ATTEMPTS_KEY = "vv_lock_attempts_v1";
 const LOCK_PBKDF2_ITERATIONS = 100000;
 const LOCK_MAX_ATTEMPTS = 5;
 const LOCKOUT_MS = 30000;
 const LOCK_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
+const LOCK_SESSION_MS = 60 * 60 * 1000;  // 1 hour — unlock once, no re-prompt
 
 /* ---------- small helpers ---------- */
 function lockB64Encode(bytes) {
@@ -1447,8 +1499,18 @@ function hasValidRemember() {
     return !!(rem && rem.token && rem.exp && Date.now() < rem.exp);
   } catch (e) { return false; }
 }
+/* 1-hour session, shared across tabs: unlock once and every tab (new ones
+   included) skips the lock until the stored expiry passes. An expired or
+   malformed entry is dropped so the lock comes back cleanly. */
 function isSessionUnlocked() {
-  try { return sessionStorage.getItem(LOCK_SESSION_KEY) === "1"; } catch (e) { return false; }
+  try {
+    const raw = localStorage.getItem(LOCK_SESSION_KEY);
+    if (!raw) return false;
+    const s = JSON.parse(raw);
+    if (s && s.exp && Date.now() < s.exp) return true;
+    localStorage.removeItem(LOCK_SESSION_KEY);
+    return false;
+  } catch (e) { return false; }
 }
 
 /* ---------- failed attempts + 30s lockout ---------- */
@@ -1532,7 +1594,7 @@ function clearCodeBoxes() {
 function unlockSite(remember) {
   siteLocked = false;
   clearLockAttempts();
-  try { sessionStorage.setItem(LOCK_SESSION_KEY, "1"); } catch (e) {}
+  try { localStorage.setItem(LOCK_SESSION_KEY, JSON.stringify({ exp: Date.now() + LOCK_SESSION_MS })); } catch (e) {}
   if (remember) {
     try {
       localStorage.setItem(LOCK_REMEMBER_KEY, JSON.stringify({
@@ -1548,7 +1610,8 @@ function lockNow() {
   siteLocked = true;
   lockSecretBytes = null;
   pendingSetup = null;
-  try { sessionStorage.removeItem(LOCK_SESSION_KEY); } catch (e) {}
+  try { localStorage.removeItem(LOCK_SESSION_KEY); } catch (e) {}
+  try { sessionStorage.removeItem(LOCK_SESSION_KEY); } catch (e) {} // legacy per-tab flag, if any
   if (typeof closePalette === "function") closePalette();
   if (typeof closeLightbox === "function") closeLightbox();
   const cfg = loadLockConfig();
@@ -1652,7 +1715,8 @@ function onLockReset() {
     localStorage.removeItem(LOCK_KEY);
     localStorage.removeItem(LOCK_REMEMBER_KEY);
     localStorage.removeItem(LOCK_ATTEMPTS_KEY);
-    sessionStorage.removeItem(LOCK_SESSION_KEY);
+    localStorage.removeItem(LOCK_SESSION_KEY);
+    sessionStorage.removeItem(LOCK_SESSION_KEY); // legacy per-tab flag, if any
   } catch (e) {}
   lockSecretBytes = null;
   pendingSetup = null;
@@ -1730,8 +1794,8 @@ function initLock() {
     return;
   }
 
-  // Remembered device or same-tab session: skip both steps.
-  if (isSessionUnlocked() || hasValidRemember()) {
+  // Remembered device or a still-valid 1-hour session: skip both steps.
+  if (hasValidRemember() || isSessionUnlocked()) {
     siteLocked = false;
     hideLockOverlay();
     startApp();
@@ -1779,7 +1843,7 @@ function startApp() {
   $("viewLatestBtn").addEventListener("click", () => {
     if (!currentDetailRow) return;
     const latest = versionsOf(currentDetailRow)[0];
-    if (latest) openDetail(Number(latest.id));
+    if (latest) openDetailInNewTab(Number(latest.id));
   });
   $("detailCopyLinkBtn").addEventListener("click", copyDetailLink);
   $("detailOpenTabBtn").addEventListener("click", () => openDetailInNewTab());
@@ -1821,6 +1885,8 @@ function startApp() {
   // Images gallery
   $("imgFileUpload").addEventListener("change", e => { handleGalleryFile(e.target.files && e.target.files[0]); });
   $("imgUploadBtn").addEventListener("click", saveGalleryImage);
+  // A tab opened on #new is a blank editor page, not the main page.
+  if ((location.hash || "") === "#new") enterNewNoteMode();
   // Network Maps
   $("mapAddDeviceBtn").addEventListener("click", addMapDevice);
   $("mapModeSelectBtn").addEventListener("click", () => setMapMode("select"));

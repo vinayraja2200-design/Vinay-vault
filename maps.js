@@ -303,14 +303,13 @@ function renderMapsList() {
       '<p>' + nodes + " device" + (nodes === 1 ? "" : "s") + " &bull; " + links + " link" + (links === 1 ? "" : "s") +
       " &bull; " + esc(fmtDate(row.created_at)) + (versions > 1 ? " &bull; v" + versions : "") + "</p>" +
       '<div class="actions">' +
-      '<button type="button" class="link-btn" data-open-map="' + esc(row.id) + '">Open / Edit</button>' +
       '<button type="button" class="link-btn" data-map-tab="' + esc(row.id) + '">&#8599; New tab</button>' +
       '<button type="button" class="link-btn" data-export-map="' + esc(row.id) + '">Export JSON</button>' +
       '<button type="button" class="link-btn danger" data-del-map="' + esc(row.id) + '">Delete</button>' +
       "</div></article>";
   }).join("");
-  /* Primary click opens the map in a NEW browser tab; "Open / Edit" loads it
-     into the builder on this page instead. Buttons stop propagation. */
+  /* Every way to open a map opens it in a NEW browser tab as its own page,
+     where it loads into the builder in that tab. Buttons stop propagation. */
   $("mapsList").querySelectorAll(".map-card").forEach(card => {
     const openNew = () => openMapInNewTab(Number(card.dataset.id));
     card.addEventListener("click", openNew);
@@ -319,11 +318,6 @@ function renderMapsList() {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNew(); }
     });
   });
-  $("mapsList").querySelectorAll("[data-open-map]").forEach(b => b.addEventListener("click", e => {
-    e.stopPropagation();
-    const row = allPosts.find(x => Number(x.id) === Number(b.dataset.openMap));
-    if (row) { openMap(row); $("maps").scrollIntoView({ behavior: "smooth" }); }
-  }));
   $("mapsList").querySelectorAll("[data-map-tab]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     openMapInNewTab(Number(b.dataset.mapTab));

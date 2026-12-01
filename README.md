@@ -70,14 +70,23 @@ User ID, password or code all give the same generic "Incorrect details"
 message — the screen never says which one was wrong. After 5 failed
 attempts the lock screen locks out for 30 seconds.
 
-**Sessions:** a successful unlock sets a flag for that tab only
-(`sessionStorage`), so other tabs still need to log in. Ticking
-**"Remember this device for 30 days"** on the code step stores a random
-256-bit token in localStorage, valid 30 days; while it is valid the lock
-screen is skipped. A **🔒 LOCK** button in the header locks the vault
-again immediately (clears the tab session). Deep links keep working: after
-unlocking, `#note-<id>` / `#map-<id>` in the URL opens that note or map,
-exactly as before.
+**Sessions:** a successful unlock creates a session in localStorage
+(`vv_session_v1`, an expiry timestamp) valid for **1 hour** — unlock once
+and every tab, including new tabs opened within the hour, skips the lock;
+when the hour passes the lock comes back. Ticking **"Remember this device
+for 30 days"** on the code step stores a random 256-bit token in
+localStorage, valid 30 days; while it is valid the lock screen is skipped.
+A **🔒 LOCK** button in the header locks the vault again immediately
+(clears the session). Deep links keep working: after unlocking,
+`#note-<id>` / `#map-<id>` in the URL opens that note or map, exactly as
+before.
+
+**Opening things — always a new tab:** every item opens as its own page
+in a new browser tab — notes, maps, images, palette results. Nothing
+opens inline on the main page any more: no "Open here", no "Open / Edit",
+no lightbox from the gallery. Editing and viewing happen in the tab the
+item opened in. The front-page **NEW INTEL** quick-capture box stays
+inline for fast capture.
 
 **Forgot / reset lock:** a "Forgot / reset lock" link on the login screen
 asks you to type **RESET**; that wipes the lock config (and any remembered
@@ -131,16 +140,26 @@ The same Supabase insert is used by **Write a Post → Publish to Vault**
 (long-form editor), by **Quick Private Note** (General note, as before), and
 by **Network Maps → Save map** (see below).
 
-## Note detail view — opens in a new tab by default
+## Note detail view — always opens in a new tab
 
-**Clicking any note card opens that note in a new browser tab** — the
-card's primary click calls `window.open()` with the note's own URL
-(`#note-<id>`), so the detail page loads fresh in that tab from the hash,
-with its own Back button. Each card also has **"Open here"** to read the
-note on the same page instead, and **"Delete"** to move it to Trash (see
-below). Map cards work the same way: click opens the map in a new tab
-(`#map-<id>`, which loads it into the builder), "Open / Edit" loads it
-here instead.
+**Opening any note, map or image opens it in a new browser tab as its own
+page** — note cards, map cards, image thumbnails, command-palette results
+and History versions all call `window.open()` with the item's own URL
+(`#note-<id>` / `#map-<id>`), so the item loads fresh in that tab from the
+hash, and viewing/editing happens in that tab. There is no "Open here"
+and no "Open / Edit" any more — nothing opens inline on the main page.
+Each card keeps its **"Delete"** button to move the item to Trash (see
+below). The gallery lightbox is only for zooming a picture inside a note
+already open in its tab.
+
+**New note (`#new`):** creating a note also opens its own page — the
+`~/write` nav link, the palette's "New Draft" command and a task's "Turn
+into post draft" all open a blank editor in a **new tab** (`#new`), which
+hides every other section and shows only the Write editor (same editor:
+title, category, body, sections, images, reference links). Nothing is
+saved until you hit Publish — no empty row is created first — and after
+saving, the tab switches to the saved note's detail view. The front-page
+**NEW INTEL** quick-capture box stays inline for fast capture.
 
 The detail view itself shows: title, category, date, reading time, a
 version badge, the fully rendered body (collapsible sections, images,
@@ -253,9 +272,10 @@ dashboard ("images").
   in the Knowledge Base grid (like Network Maps, they are kept out by
   `latestNotes()`), and they have their own detail view via `#note-<id>`.
 - The gallery shows thumbnails with title and date. Click a thumbnail (or
-  **View**) to see it large in the lightbox. Each card has **↗ New tab**
-  (opens its detail page in a new tab), **Copy Markdown** (copies the
-  `![title](src)` line), and **Delete** (soft delete, same tombstone
+  its **↗ New tab** button) to open the image's detail page in a **new
+  tab** (`#note-<id>`), where the picture can be zoomed (lightbox) and the
+  note edited. Each card also has **Copy Markdown** (copies the
+  `![title](src)` line) and **Delete** (soft delete, same tombstone
   mechanism as notes).
 - The command palette (`Ctrl+K`) searches image titles too (tag `image`)
   and has "Go to Images" / "New Image" commands.
@@ -302,8 +322,10 @@ stat on the dashboard ("network maps").
   rule as notes; maps do not appear in the Knowledge Base grid, and the
   map list shows only the newest version of each map name).
 - **Saved maps:** listed below the canvas with device/link counts, date
-  and version count; **Open / Edit** loads a map back into the builder,
-  **Export JSON** downloads that map's JSON.
+  and version count. Clicking a card (or its **↗ New tab** button) opens
+  the map in a **new tab** (`#map-<id>`), where it loads into the builder
+  in that tab for viewing/editing; **Export JSON** downloads that map's
+  JSON.
 - **Export:** the toolbar exports the map on screen as **JSON** and as
   **PNG** (SVG serialised and rasterised to 1800×1040 in the browser; node
   colours are set as SVG presentation attributes so the PNG keeps them.
