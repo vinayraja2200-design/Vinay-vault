@@ -415,6 +415,12 @@ function routeFromHash() {
   const hash = location.hash || "";
   if (hash === "#new") { enterNewNoteMode(); return; }
   if (newNoteMode) exitNewNoteMode();
+  if (hash === "#map-new") { enterNewMapMode(); return; }
+  if (mapNewMode) exitNewMapMode();
+  if (hash === "#image-new") { enterNewImageMode(); return; }
+  if (imageNewMode) exitNewImageMode();
+  if (hash === "#task-new") { enterNewTaskMode(); return; }
+  if (taskNewMode) exitNewTaskMode();
   const m = hash.match(/^#note-(\d+)$/);
   if (m) {
     const id = Number(m[1]);
@@ -487,7 +493,8 @@ function enterNewNoteMode() {
   hideDetailOnly();
   exitEditMode();
   $("postTitle").value = ""; $("postBody").value = "";
-  // A task turned into a post hands its draft over via localStorage.
+  // A task turned into a post — or a resumed draft — hands its text over
+  // via localStorage; the #new route picks it up (one-shot, consumed here).
   try {
     const raw = localStorage.getItem(NEW_NOTE_PREFILL_KEY);
     if (raw) {
@@ -497,7 +504,9 @@ function enterNewNoteMode() {
         $("postTitle").value = pre.title || "";
         $("postCategory").value = pre.category || "General";
         $("postBody").value = pre.body || "";
-        setPostStatus("Task turned into a post draft — edit it, then Save Draft or Publish.");
+        setPostStatus(pre.source === "draft"
+          ? "Draft loaded — edit it, then Save Draft or Publish."
+          : "Task turned into a post draft — edit it, then Save Draft or Publish.");
       }
     }
   } catch (e) {}
@@ -512,6 +521,84 @@ function exitNewNoteMode() {
   document.body.classList.remove("vv-new-note");
   if (newNotePrevTitle) document.title = newNotePrevTitle;
   setPostStatus("");
+}
+
+/* ---------------- new map / new image / new task in their own tabs --------
+   Same pattern as #new: every creation flow has its own page in a NEW
+   browser tab — never inline on the main page. #map-new is a blank Network
+   Maps builder; #image-new is the lab-photo upload; #task-new is the task
+   form. Entry points (the section buttons + the command palette) window.open()
+   these routes; a tab that loads on the hash shows only that page. Saving
+   a map or an image switches the tab to the saved item's own page, the
+   same way publishPost does for notes. */
+function mapNewUrl() { return location.origin + location.pathname + "#map-new"; }
+function imageNewUrl() { return location.origin + location.pathname + "#image-new"; }
+function taskNewUrl() { return location.origin + location.pathname + "#task-new"; }
+let mapNewMode = false, imageNewMode = false, taskNewMode = false;
+let mapNewPrevTitle = "", imageNewPrevTitle = "", taskNewPrevTitle = "";
+function isNewMapMode() { return mapNewMode; }
+function isNewImageMode() { return imageNewMode; }
+function isNewTaskMode() { return taskNewMode; }
+function enterNewMapMode() {
+  if (mapNewMode) return;
+  mapNewMode = true;
+  mapNewPrevTitle = document.title;
+  document.title = "New map — Vinay Vault";
+  document.body.classList.add("vv-new-map");
+  hideDetailOnly();
+  exitEditMode();
+  newMap(); // blank builder in this tab
+  setMapStatus("New map — this tab is just the builder. Save it to the vault, then this tab shows the saved map.");
+  window.scrollTo(0, 0);
+  setTimeout(() => $("mapName").focus(), 50);
+  logActivity("[>] new map tab opened");
+}
+function exitNewMapMode() {
+  if (!mapNewMode) return;
+  mapNewMode = false;
+  document.body.classList.remove("vv-new-map");
+  if (mapNewPrevTitle) document.title = mapNewPrevTitle;
+  setMapStatus("");
+}
+function enterNewImageMode() {
+  if (imageNewMode) return;
+  imageNewMode = true;
+  imageNewPrevTitle = document.title;
+  document.title = "New image — Vinay Vault";
+  document.body.classList.add("vv-image-new");
+  hideDetailOnly();
+  exitEditMode();
+  setImgGalleryStatus("");
+  window.scrollTo(0, 0);
+  setTimeout(() => $("imgTitle").focus(), 50);
+  logActivity("[>] new image tab opened");
+}
+function exitNewImageMode() {
+  if (!imageNewMode) return;
+  imageNewMode = false;
+  document.body.classList.remove("vv-image-new");
+  if (imageNewPrevTitle) document.title = imageNewPrevTitle;
+  setImgGalleryStatus("");
+}
+function enterNewTaskMode() {
+  if (taskNewMode) return;
+  taskNewMode = true;
+  taskNewPrevTitle = document.title;
+  document.title = "New task — Vinay Vault";
+  document.body.classList.add("vv-task-new");
+  hideDetailOnly();
+  exitEditMode();
+  const ts = $("taskStatus");
+  if (ts) ts.textContent = "";
+  window.scrollTo(0, 0);
+  setTimeout(() => $("taskTitle").focus(), 50);
+  logActivity("[>] new task tab opened");
+}
+function exitNewTaskMode() {
+  if (!taskNewMode) return;
+  taskNewMode = false;
+  document.body.classList.remove("vv-task-new");
+  if (taskNewPrevTitle) document.title = taskNewPrevTitle;
 }
 
 /* Markdown export for a single note (copy) and for the whole vault (download). */
@@ -742,11 +829,19 @@ function renderDrafts() {
   $("draftsList").querySelectorAll("[data-resume]").forEach(b => b.addEventListener("click", () => {
     const d = loadDrafts().find(x => x.id === b.dataset.resume);
     if (!d) return;
-    exitEditMode();
-    $("postTitle").value = d.title || ""; $("postCategory").value = d.category || "General";
-    $("postBody").value = d.body || "";
-    $("postStatus").textContent = "Draft loaded — edit and publish when ready.";
-    $("write").scrollIntoView({ behavior: "smooth" });
+    /* A draft resumes in the blank-editor page in a NEW tab, never inline
+       on the main page: the draft travels via localStorage and the #new
+       route picks it up (same handoff as "Turn into post draft"). */
+    try {
+      localStorage.setItem(NEW_NOTE_PREFILL_KEY, JSON.stringify({
+        source: "draft",
+        title: d.title || "",
+        category: d.category || "General",
+        body: d.body || ""
+      }));
+    } catch (e) {}
+    window.open(newNoteUrl(), "_blank");
+    logActivity("[>] draft opened in a new tab: \"" + (d.title || "Untitled draft") + "\"");
   }));
   $("draftsList").querySelectorAll("[data-del-draft]").forEach(b => b.addEventListener("click", () => {
     if (!confirm("Delete this draft?")) return;
@@ -1064,6 +1159,11 @@ async function saveGalleryImage() {
   setImgGalleryStatus("[+] Image \"" + name + "\" saved to the Images gallery.");
   logActivity("[+] image saved: \"" + name + "\" [Images]");
   await fetchPosts();
+  if (isNewImageMode() && data && data[0]) {
+    exitNewImageMode(); // this tab now shows the saved image
+    openDetail(Number(data[0].id));
+    return;
+  }
   $("images").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -1177,10 +1277,10 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Cyber Lab", run: () => scrollToId("lab") },
   { tag: "go", label: "Go to Portfolio", run: () => scrollToId("portfolio") },
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => { scrollToId("quick-capture"); setTimeout(() => $("qcTitle").focus(), 400); } },
-  { tag: "new", label: "New Task", run: () => { scrollToId("tasks"); setTimeout(() => $("taskTitle").focus(), 400); } },
+  { tag: "new", label: "New Task", run: () => window.open(taskNewUrl(), "_blank") },
   { tag: "new", label: "New Draft (long-form editor)", run: () => window.open(newNoteUrl(), "_blank") },
-  { tag: "new", label: "New Network Map", run: () => { newMap(); scrollToId("maps"); } },
-  { tag: "new", label: "New Image — upload a lab photo", run: () => { scrollToId("images"); setTimeout(() => $("imgTitle").focus(), 400); } },
+  { tag: "new", label: "New Network Map", run: () => window.open(mapNewUrl(), "_blank") },
+  { tag: "new", label: "New Image — upload a lab photo", run: () => window.open(imageNewUrl(), "_blank") },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
   { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
   { tag: "filter", label: "Show all notes", run: () => { setCategory("All"); scrollToId("blog"); } }
@@ -1997,17 +2097,24 @@ function startApp() {
   $("taskForm").addEventListener("submit", addTask);
   ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id =>
     $(id).addEventListener("input", renderTasks));
-  // Images gallery
+  // Images gallery — "+ New image" opens the upload page in a NEW tab.
+  $("imgNewBtn").addEventListener("click", () => window.open(imageNewUrl(), "_blank"));
   $("imgFileUpload").addEventListener("change", e => { handleGalleryFile(e.target.files && e.target.files[0]); });
   $("imgUploadBtn").addEventListener("click", saveGalleryImage);
-  // A tab opened on #new is a blank editor page, not the main page.
+  // Tasks — "+ New task" opens the task form in a NEW tab.
+  $("taskNewBtn").addEventListener("click", () => window.open(taskNewUrl(), "_blank"));
+  // A tab opened on #new is a blank editor page, not the main page — same
+  // for #map-new (blank builder), #image-new (photo upload) and #task-new.
   if ((location.hash || "") === "#new") enterNewNoteMode();
-  // Network Maps
+  if ((location.hash || "") === "#map-new") enterNewMapMode();
+  if ((location.hash || "") === "#image-new") enterNewImageMode();
+  if ((location.hash || "") === "#task-new") enterNewTaskMode();
+  // Network Maps — "+ New map" opens a blank builder in a NEW tab.
   $("mapAddDeviceBtn").addEventListener("click", addMapDevice);
   $("mapModeSelectBtn").addEventListener("click", () => setMapMode("select"));
   $("mapModeConnectBtn").addEventListener("click", () => setMapMode("connect"));
   $("mapDeleteSelectedBtn").addEventListener("click", deleteSelectedMapItem);
-  $("mapNewBtn").addEventListener("click", newMap);
+  $("mapNewBtn").addEventListener("click", () => window.open(mapNewUrl(), "_blank"));
   $("mapSaveBtn").addEventListener("click", saveMap);
   $("mapExportJsonBtn").addEventListener("click", exportCurrentMapJSON);
   $("mapExportPngBtn").addEventListener("click", exportCurrentMapPNG);

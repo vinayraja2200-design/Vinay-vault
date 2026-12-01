@@ -100,6 +100,7 @@ function taskAction(id, act) {
        the draft travels via localStorage and the #new route picks it up. */
     try {
       localStorage.setItem(NEW_NOTE_PREFILL_KEY, JSON.stringify({
+        source: "task",
         title: t.title,
         category: t.category || "General",
         body: (t.notes ? t.notes + "\n\n" : "") + "# " + t.title + "\n"
@@ -132,6 +133,10 @@ function addTask(e) {
   $("taskPriority").value = "Medium";
   renderTasks();
   logActivity("[+] task added: " + title);
+  if (typeof isNewTaskMode === "function" && isNewTaskMode()) {
+    const ts = $("taskStatus");
+    if (ts) ts.textContent = "[+] Task \"" + title + "\" added — add another, or close this tab.";
+  }
 }
 
 function updateStats() {

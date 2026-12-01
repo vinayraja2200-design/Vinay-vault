@@ -280,6 +280,11 @@ async function saveMap() {
   await fetchPosts();
   setMapStatus("[+] Map \"" + name + "\" saved to the vault (Network Maps). Saving again later creates a new version — older versions stay in the vault.");
   logActivity("[+] map saved: \"" + name + "\"");
+  if (typeof isNewMapMode === "function" && isNewMapMode() && data && data[0]) {
+    /* Saved from the #map-new tab: this tab now shows the saved map —
+       the hash change exits new-map mode and loads it into the builder. */
+    location.hash = "map-" + Number(data[0].id);
+  }
 }
 /* A map's own link: #map-<id> opens it in the builder, in any tab. */
 function mapUrl(id) {

@@ -181,8 +181,25 @@ into post draft" all open a blank editor in a **new tab** (`#new`), which
 hides every other section and shows only the Write editor (same editor:
 title, category, body, sections, images, reference links). Nothing is
 saved until you hit Publish — no empty row is created first — and after
-saving, the tab switches to the saved note's detail view. The front-page
-**NEW INTEL** quick-capture box stays inline for fast capture.
+saving, the tab switches to the saved note's detail view. Resuming a
+**draft** from the Drafts list opens it the same way — the draft travels
+to the new tab via a one-shot localStorage handoff and the `#new` editor
+picks it up. The front-page **NEW INTEL** quick-capture box stays inline
+for fast capture.
+
+**Creating anything opens its own page, too:** the same pattern covers
+every creation flow, so nothing is created inline on the main page any
+more — **`#map-new`** (blank Network Maps builder, opened by the
+**+ New map** button and the palette's "New Network Map" command;
+saving switches the tab to the saved map's `#map-<id>` page),
+**`#image-new`** (lab-photo upload, opened by the **+ New image** button
+and the palette's "New Image" command; saving switches the tab to the
+saved image's detail page) and **`#task-new`** (task form, opened by the
+**+ New task** button and the palette's "New Task" command). Each tab
+hides every other section and shows only that creation page. Reference
+links inside notes (Markdown links and the References list) always open
+with `target="_blank"`, and the image lightbox stays inline only for
+zooming a picture inside a note already open in its tab.
 
 The detail view itself shows: title, category, date, reading time, a
 version badge, the fully rendered body (collapsible sections, images,
@@ -348,7 +365,8 @@ stat on the dashboard ("network maps").
   and version count. Clicking a card (or its **↗ New tab** button) opens
   the map in a **new tab** (`#map-<id>`), where it loads into the builder
   in that tab for viewing/editing; **Export JSON** downloads that map's
-  JSON.
+  JSON. **+ New map** opens a blank builder as its own page in a new tab
+  (`#map-new`); saving there switches the tab to the saved map.
 - **Export:** the toolbar exports the map on screen as **JSON** and as
   **PNG** (SVG serialised and rasterised to 1800×1040 in the browser; node
   colours are set as SVG presentation attributes so the PNG keeps them.

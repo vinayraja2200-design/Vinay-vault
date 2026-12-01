@@ -187,7 +187,7 @@ try {
 <!-- ======================= NETWORK MAPS ======================= -->
 <section class="section maps-section" id="maps">
   <h2><span class="prompt">&gt;_</span> NETWORK MAPS <span class="section-tag">// topology builder</span></h2>
-  <p class="section-subtitle">Draw your data-center topologies. Add switches, routers, firewalls and servers, drag them into place, and connect them with labelled links. Maps are saved as versioned notes in the Supabase vault (category "Network Maps") — same as your notes, so they live for years. Tap to add and connect on a phone; drag to move on desktop.</p>
+  <p class="section-subtitle">Draw your data-center topologies. Add switches, routers, firewalls and servers, drag them into place, and connect them with labelled links. Maps are saved as versioned notes in the Supabase vault (category "Network Maps") — same as your notes, so they live for years. Tap to add and connect on a phone; drag to move on desktop. Use <strong>+ New map</strong> to open a blank builder in a new browser tab.</p>
 
   <div class="map-toolbar">
     <input type="text" id="mapName" placeholder="Map name — e.g. DC-1 core topology" maxlength="200" aria-label="Map name" />
@@ -238,7 +238,9 @@ try {
 <!-- ======================= IMAGES ======================= -->
 <section class="section images-section" id="images">
   <h2><span class="prompt">&gt;_</span> IMAGES <span class="section-tag">// lab gallery</span></h2>
-  <p class="section-subtitle">Your personal lab images — switch photos, rack shots, whiteboard diagrams. Upload from this device (downscaled in your browser: max 1200px on the longest side, JPEG 0.8, ~2 MB cap) or add one by URL. Images are saved as notes in the vault (category "Images") so they live for years, just like your notes. Click a thumbnail to view it large; each image can be opened in a new tab, copied as Markdown, or deleted.</p>
+  <p class="section-subtitle">Your personal lab images — switch photos, rack shots, whiteboard diagrams. Upload from this device (downscaled in your browser: max 1200px on the longest side, JPEG 0.8, ~2 MB cap) or add one by URL. Images are saved as notes in the vault (category "Images") so they live for years, just like your notes. Click a thumbnail to view it large; each image can be opened in a new tab, copied as Markdown, or deleted. Use <strong>+ New image</strong> to open the upload page in a new browser tab.</p>
+
+  <div class="section-actions"><button type="button" id="imgNewBtn" class="btn secondary small">+ New image (new tab)</button></div>
 
   <div class="editor-panel images-upload">
     <p class="panel-title">// ADD IMAGE — upload from this device, or paste a URL</p>
@@ -322,7 +324,9 @@ try {
 <!-- ======================= TASKS & NEXT TASKS ======================= -->
 <section class="section" id="tasks">
   <h2><span class="prompt">&gt;_</span> TASKS &amp; NEXT TASKS <span class="section-tag">// ops queue</span></h2>
-  <p class="section-subtitle">What still needs doing for the blog and the lab. Tasks are stored on this device only — there is no tasks table in Supabase yet.</p>
+  <p class="section-subtitle">What still needs doing for the blog and the lab. Tasks are stored on this device only — there is no tasks table in Supabase yet. Use <strong>+ New task</strong> to open the task form in a new browser tab.</p>
+
+  <div class="section-actions"><button type="button" id="taskNewBtn" class="btn secondary small">+ New task (new tab)</button></div>
 
   <div id="nextUp" class="next-up" hidden>
     <p class="next-up-label">▸ Next up</p>
@@ -343,6 +347,7 @@ try {
     <input type="date" id="taskDue" aria-label="Due date" />
     <button type="submit" class="btn primary">Add Task</button>
   </form>
+  <p class="form-status" id="taskStatus" aria-live="polite"></p>
 
   <div class="task-filters">
     <input type="search" id="taskSearch" placeholder="Search tasks..." aria-label="Search tasks" />

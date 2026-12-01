@@ -592,6 +592,65 @@ body.vv-new-note #lab,
 body.vv-new-note #portfolio,
 body.vv-new-note .note-section,
 body.vv-new-note footer { display: none; }
+/* New-map page (#map-new): this tab is just the builder — every other
+   section is hidden, and the saved-maps list is hidden too (this tab is
+   for building, not browsing). The "+ New map" button hides itself here. */
+body.vv-new-map .hero,
+body.vv-new-map .capture-section,
+body.vv-new-map .cards,
+body.vv-new-map #blog,
+body.vv-new-map #images,
+body.vv-new-map #trash,
+body.vv-new-map #write,
+body.vv-new-map #tasks,
+body.vv-new-map #lab,
+body.vv-new-map #portfolio,
+body.vv-new-map .note-section,
+body.vv-new-map footer { display: none; }
+body.vv-new-map #maps .subheading,
+body.vv-new-map #mapsList,
+body.vv-new-map #mapsEmpty,
+body.vv-new-map #maps > p.hint,
+body.vv-new-map #mapNewBtn { display: none; }
+/* New-image page (#image-new): only the upload panel shows — the gallery
+   grid is hidden here. The "+ New image" button hides itself here. */
+body.vv-image-new .hero,
+body.vv-image-new .capture-section,
+body.vv-image-new .cards,
+body.vv-image-new #blog,
+body.vv-image-new #maps,
+body.vv-image-new #trash,
+body.vv-image-new #write,
+body.vv-image-new #tasks,
+body.vv-image-new #lab,
+body.vv-image-new #portfolio,
+body.vv-image-new .note-section,
+body.vv-image-new footer { display: none; }
+body.vv-image-new #imagesGrid,
+body.vv-image-new #imagesEmpty,
+body.vv-image-new #imgNewBtn { display: none; }
+/* New-task page (#task-new): only the task form shows — the board, the
+   filters and the next-up panel are hidden here. The "+ New task" button
+   hides itself here. */
+body.vv-task-new .hero,
+body.vv-task-new .capture-section,
+body.vv-task-new .cards,
+body.vv-task-new #blog,
+body.vv-task-new #maps,
+body.vv-task-new #images,
+body.vv-task-new #trash,
+body.vv-task-new #write,
+body.vv-task-new #lab,
+body.vv-task-new #portfolio,
+body.vv-task-new .note-section,
+body.vv-task-new footer { display: none; }
+body.vv-task-new #nextUp,
+body.vv-task-new #tasksAllDone,
+body.vv-task-new .task-filters,
+body.vv-task-new .task-board,
+body.vv-task-new #taskNewBtn { display: none; }
+/* Creation entry points sit above their section's form/panel. */
+.section-actions { margin: 0 0 14px; }
 .lock-overlay {
   position: fixed; inset: 0; z-index: 2000;
   display: flex; align-items: flex-start; justify-content: center;
