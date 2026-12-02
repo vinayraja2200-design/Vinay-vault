@@ -85,6 +85,7 @@ const IS_MAPS_PAGE = PAGE === "maps";
 const IS_IMAGES_PAGE = PAGE === "images";
 const IS_TASKS_PAGE = PAGE === "tasks";
 const IS_TRASH_PAGE = PAGE === "trash";
+const IS_TOPICS_PAGE = PAGE === "topics";
 /* Every page file lives in the project root; pagePath swaps the last path
    segment so links work from any page (and any base path). */
 function pagePath(file) {
@@ -103,10 +104,19 @@ function categoryFromSlug(slug) {
   const hit = CATEGORIES.find(c => categorySlug(c) === slug);
   return hit || null;
 }
-/* A category's own page: its slug file, or the All-notes page for "All". */
+/* A category's own page: its slug file, or the All-notes page for "All".
+   Custom topics (ones he created himself) live on the Topics page as
+   #topic-<id>; a deleted topic resolves to its parent's page instead. */
 function categoryPageUrl(c) {
   if (!c || c === "All") return pageUrl("notes.html");
-  return pageUrl(categorySlug(c) + ".html");
+  const t = topicByName(c);
+  if (t) {
+    if (CATEGORIES.indexOf(c) >= 0) return pageUrl(categorySlug(c) + ".html");
+    return pageUrl("topics.html", "#topic-" + t.id);
+  }
+  const target = resolveTopicName(c);
+  if (target && target !== c) return categoryPageUrl(target);
+  return pageUrl("topics.html");
 }
 const THEME_KEY = "vv_theme";
 
@@ -252,10 +262,13 @@ async function fetchPosts() {
   if (error) { console.error(error); if (postsError) postsError.hidden = false; logActivity("[!] vault sync failed — " + (error.message || "supabase error")); return; }
   if (postsError) postsError.hidden = true;
   allPosts = Array.isArray(data) ? data : [];
-  // The synced lock row is vault infrastructure, not a note: strip it here
-  // so it never reaches any list, search, stats, export or detail view.
-  allPosts = allPosts.filter(p => !isLockRow(p));
+  // The synced lock row and the synced topics row are vault
+  // infrastructure, not notes: strip them here so they never reach any
+  // list, search, stats, export or detail view.
+  allPosts = allPosts.filter(p => !isLockRow(p) && !isTopicsRow(p));
+  syncTopicsFromPosts(); // adopt a newer server tree, or upload a newer local one
   renderPosts();
+  renderTopics(); // counts + lists refresh once the notes are in
   renderNotesList();
   renderMapsList();
   renderImagesList();
@@ -342,7 +355,7 @@ function mapVersionsOf(row) {
 
 function filteredPosts() {
   return latestNotes().filter(p => {
-    const catOk = activeCategory === "All" || (p.category || "General") === activeCategory;
+    const catOk = noteMatchesCategory(p.category || "General", activeCategory);
     if (!catOk) return false;
     if (!postQuery) return true;
     const hay = ((p.title || "") + " " + (p.content || "")).toLowerCase();
@@ -406,7 +419,7 @@ function openDetail(id, opts) {
     return false;
   }
   const row = allPosts.find(x => Number(x.id) === id);
-  if (!row || isTombstoneRow(row) || isLockRow(row)) {
+  if (!row || isTombstoneRow(row) || isLockRow(row) || isTopicsRow(row)) {
     if (!opts.fromHash) logActivity("[!] note #" + id + " not found in the vault");
     return false;
   }
@@ -530,6 +543,15 @@ function routeFromHash() {
     }
     return;
   }
+  /* A topic's own view lives on the Topics page: #topic-<slug>. Any other
+     hash closes an open topic detail. */
+  const tm = hash.match(/^#topic-([a-z0-9-]+)$/);
+  if (tm) {
+    if (!IS_TOPICS_PAGE) { location.replace(pageUrl("topics.html", "#topic-" + tm[1])); return; }
+    if (currentTopicDetailId !== tm[1]) openTopicDetail(tm[1]);
+    return;
+  }
+  closeTopicDetail();
   hideDetailOnly();
 }
 
@@ -814,38 +836,71 @@ function renderTrashList() {
 /* Category tabs + the category grid (home page only). Each one is a REAL
    link to that category's own page, opening in a NEW browser tab — the
    tabs are pages now, not inline filters. The entry for the page you are
-   already on renders as a plain active label, not a link. The category
-   <select>s (editor, quick capture, task form) are filled wherever they
-   exist; every other page simply has none of these elements. */
+   already on renders as a plain active label, not a link. Top-level tabs
+   and tiles come from the LIVE topic tree (his own tabs, which he can
+   create and delete on the Topics page) and fall back to the 12 built-in
+   categories until the tree has loaded. The category <select>s (editor,
+   quick capture, task form) are filled wherever they exist, with every
+   topic indented by depth; every other page simply has none of these
+   elements. */
 function buildCategoryUI() {
   const currentFile = (location.pathname.split("/").pop() || "index.html");
+  const topNames = topicsLoaded ? topLevelTopics().map(t => t.name) : CATEGORIES.slice();
   const tabs = $("categoryTabs");
   if (tabs) {
-    const all = ["All"].concat(CATEGORIES);
+    const all = ["All"].concat(topNames);
     tabs.innerHTML = all.map(c => {
-      const file = c === "All" ? "notes.html" : categorySlug(c) + ".html";
+      const file = c === "All" ? "notes.html" : topicPageFile(c);
       if (file === currentFile) return '<span class="tab active" aria-current="page">' + esc(c) + "</span>";
       return '<a class="tab" href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
     }).join("");
   }
   const grid = $("categoryGrid");
   if (grid) {
-    grid.innerHTML = CATEGORIES.map(c => {
-      const file = categorySlug(c) + ".html";
+    grid.innerHTML = topNames.map(c => {
+      const file = topicPageFile(c);
       if (file === currentFile) return '<div class="active" aria-current="page">' + esc(c) + "</div>";
       return '<a href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
-    }).join("");
+    }).join("") +
+      '<a href="topics.html" target="_blank" rel="noopener" class="topics-tile">Topics</a>';
   }
-  const fillSelect = sel => {
-    if (!sel) return;
-    sel.innerHTML = CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
-  };
-  fillSelect($("postCategory"));
-  fillSelect($("qcCategory"));
-  fillSelect($("taskCategory"));
+  fillTopicSelect($("postCategory"));
+  fillTopicSelect($("qcCategory"));
+  fillTopicSelect($("taskCategory"));
   const tf = $("taskFilterCategory");
-  if (tf) tf.innerHTML = '<option value="all">All categories</option>' +
-    CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
+  if (tf) {
+    const prev = tf.value;
+    tf.innerHTML = '<option value="all">All categories</option>' +
+      flattenTopics().map(({ t, depth }) => '<option value="' + esc(t.name) + '">' + esc("— ".repeat(depth) + t.name) + "</option>").join("");
+    if (prev) tf.value = prev;
+  }
+}
+/* The file (or Topics-page link) a top-level topic opens: built-in
+   categories keep their own .html page; his own topics open their detail
+   view on the Topics page. */
+function topicPageFile(name) {
+  if (CATEGORIES.indexOf(name) >= 0) return categorySlug(name) + ".html";
+  const t = topicByName(name);
+  return t ? "topics.html#topic-" + t.id : "topics.html";
+}
+/* Fill a category <select> with every topic, indented by tree depth.
+   Keeps the current selection when it is still a live topic; if it was
+   deleted meanwhile, the value is kept as a "(removed)" option so an
+   in-progress edit never silently loses its category. */
+function fillTopicSelect(sel) {
+  if (!sel) return;
+  const prev = sel.value;
+  const items = topicsLoaded ? flattenTopics() : CATEGORIES.map(name => ({ t: { id: categorySlug(name), name }, depth: 0 }));
+  sel.innerHTML = items.map(({ t, depth }) =>
+    '<option value="' + esc(t.name) + '">' + esc("— ".repeat(depth) + t.name) + "</option>").join("");
+  if (!prev) return;
+  const live = items.some(({ t }) => t.name === prev);
+  if (live) { sel.value = prev; return; }
+  const o = document.createElement("option");
+  o.value = prev;
+  o.textContent = prev + " (removed)";
+  sel.appendChild(o);
+  sel.value = prev;
 }
 /* Open a category's own page in a NEW browser tab (palette + dashboard
    pills use this). On the category's own page it does nothing — you are
@@ -866,6 +921,488 @@ function setCategory(c) {
   buildCategoryUI();
   renderPosts();
   logActivity("[>] filter: " + c);
+}
+
+/* ---------------- TOPICS — the tree of tabs he creates himself --------
+   A topic is {id (slug, unique), name, parentId (null = top level),
+   createdAt}. Names are unique across the whole tree. The tree is seeded
+   from the 12 built-in categories and persisted exactly like the MFA
+   lock config: a hidden row in the notes table (category "System", title
+   "__vinay_vault_topics__", content = JSON {v, topics, redirects,
+   updatedAt}); newest row wins. localStorage "vv_topics_v1" mirrors it
+   as the offline fallback, and the 12 categories are the fallback when
+   the vault is unreachable. fetchPosts() strips the row (see the filter
+   there) so it never appears in any list, search, stats, export or
+   detail view — same guard as the lock row.
+   DELETING a topic: its children re-parent to the deleted topic's
+   parent, and notes filed under it move up too — via the `redirects`
+   map {deletedName: parentName} (null parent = top level, i.e. the name
+   resolves to nothing). resolveTopicName() follows the chain, so a note
+   filed under a deleted name still shows on its parent's page, and a
+   category page shows notes in its topic OR any descendant topic.
+   The 12 built-in top-level topics CAN be deleted; when one is, its
+   home tab/tile disappears (buildCategoryUI renders live topics only)
+   and its .html page shows whatever redirected into it (or its orphans).
+   Views: tree (default, OSINT-framework style) / grid / table, choice
+   persisted in "vv_topics_view". Motion is calm: ~260ms eases, no
+   flashing (see the Topics CSS). */
+const TOPICS_SYNC_CATEGORY = "System";
+const TOPICS_SYNC_TITLE = "__vinay_vault_topics__";
+const TOPICS_KEY = "vv_topics_v1";
+const TOPICS_VIEW_KEY = "vv_topics_view";
+const TOPICS_OPEN_KEY = "vv_topics_open";
+let topicsState = null;          // {v:1, topics:[...], redirects:{}, updatedAt}
+let topicsLoaded = false;        // true once local/seed loaded
+let topicsView = "tree";
+let topicsOpen = {};             // topic id -> true (tree nodes expanded)
+let topicsLastUploadedAt = 0;    // updatedAt already pushed to Supabase
+let currentTopicDetailId = null; // topic id open in the detail view
+
+function seedTopics() {
+  const now = Date.now();
+  return {
+    v: 1,
+    topics: CATEGORIES.map((name, i) => ({
+      id: categorySlug(name), name, parentId: null,
+      createdAt: new Date(now - (CATEGORIES.length - i) * 1000).toISOString(),
+    })),
+    redirects: {},
+    updatedAt: now,
+  };
+}
+function isValidTopicsState(o) {
+  return !!o && o.v === 1 && Array.isArray(o.topics) &&
+    o.redirects && typeof o.redirects === "object" &&
+    o.topics.every(t => t && typeof t.id === "string" && t.id &&
+      typeof t.name === "string" && t.name);
+}
+function loadTopicsLocal() {
+  try {
+    const raw = localStorage.getItem(TOPICS_KEY);
+    if (raw) { const o = JSON.parse(raw); if (isValidTopicsState(o)) return o; }
+  } catch (e) { /* private mode / corrupt — fall through to seed */ }
+  return null;
+}
+function saveTopicsLocal() {
+  try { localStorage.setItem(TOPICS_KEY, JSON.stringify(topicsState)); } catch (e) { /* private mode */ }
+}
+function isTopicsRow(p) {
+  return (p.category || "") === TOPICS_SYNC_CATEGORY && (p.title || "") === TOPICS_SYNC_TITLE;
+}
+function parseTopicsRow(p) {
+  try { const o = JSON.parse(p.content || ""); return isValidTopicsState(o) ? o : null; }
+  catch (e) { return null; }
+}
+/* allPosts arrives newest-first, so the first topics row is the newest. */
+function newestTopicsRow(rows) {
+  for (const p of rows || []) if (isTopicsRow(p)) return p;
+  return null;
+}
+function initTopicsState() {
+  topicsState = loadTopicsLocal() || seedTopics();
+  topicsLoaded = true;
+  try { topicsView = localStorage.getItem(TOPICS_VIEW_KEY) || "tree"; } catch (e) { topicsView = "tree"; }
+  if (["tree", "grid", "table"].indexOf(topicsView) < 0) topicsView = "tree";
+  try { topicsOpen = JSON.parse(localStorage.getItem(TOPICS_OPEN_KEY) || "{}") || {}; }
+  catch (e) { topicsOpen = {}; }
+  topLevelTopics().forEach(t => { if (!(t.id in topicsOpen)) topicsOpen[t.id] = true; });
+}
+/* Reconcile the tree with the vault after a sync: a newer server tree
+   wins (adopt + save local + re-render); a newer local tree is pushed up.
+   Never throws — a slow or unreachable vault just leaves the local tree. */
+function syncTopicsFromPosts() {
+  if (!topicsState) return;
+  const server = parseTopicsRow(newestTopicsRow(allPosts));
+  if (server && (server.updatedAt || 0) > (topicsState.updatedAt || 0)) {
+    topicsState = server;
+    saveTopicsLocal();
+    renderTopics();
+    buildCategoryUI();
+  } else if (!server || (topicsState.updatedAt || 0) > (server.updatedAt || 0)) {
+    uploadTopics(); // fire-and-forget
+  }
+}
+function uploadTopics() {
+  if (!supabaseClient || !topicsState) return Promise.resolve(null);
+  const at = topicsState.updatedAt || 0;
+  if (at <= topicsLastUploadedAt) return Promise.resolve(null);
+  try {
+    return insertNote(TOPICS_SYNC_TITLE, JSON.stringify(topicsState), TOPICS_SYNC_CATEGORY)
+      .then(() => { topicsLastUploadedAt = at; return null; })
+      .catch(() => null);
+  } catch (e) { return Promise.resolve(null); }
+}
+/* Save after any tree change: local mirror + vault upload + re-render. */
+function saveTopics() {
+  if (!topicsState) return;
+  topicsState.updatedAt = Date.now();
+  saveTopicsLocal();
+  uploadTopics();
+  renderTopics();
+  buildCategoryUI();
+}
+
+/* ---------- tree helpers ---------- */
+function topicById(id) {
+  return (topicsState ? topicsState.topics : []).find(t => t.id === id) || null;
+}
+function topicByName(name) {
+  return (topicsState ? topicsState.topics : []).find(t => t.name === name) || null;
+}
+function topLevelTopics() {
+  return (topicsState ? topicsState.topics : []).filter(t => !t.parentId);
+}
+function topicChildren(parentId) {
+  return (topicsState ? topicsState.topics : []).filter(t => t.parentId === parentId);
+}
+function flattenTopics() {
+  const out = [];
+  const walk = (parentId, depth) => {
+    topicChildren(parentId).forEach(t => { out.push({ t, depth }); walk(t.id, depth + 1); });
+  };
+  walk(null, 0);
+  return out;
+}
+/* This topic's name plus every live descendant's name. */
+function topicSubtreeNames(name) {
+  const t = topicByName(name);
+  if (!t) return [];
+  const out = [t.name];
+  const walk = id => { topicChildren(id).forEach(c => { out.push(c.name); walk(c.id); }); };
+  walk(t.id);
+  return out;
+}
+/* Root-to-topic chain for breadcrumbs. */
+function topicBreadcrumb(id) {
+  const chain = [];
+  let t = topicById(id);
+  const seen = {};
+  while (t && !seen[t.id]) { seen[t.id] = true; chain.unshift(t); t = t.parentId ? topicById(t.parentId) : null; }
+  return chain;
+}
+/* Follow the redirects map: a deleted name resolves to its parent's live
+   name, or null when the chain ends at a deleted top-level topic. A name
+   that was never a topic resolves to itself (e.g. "Network Maps"). */
+function resolveTopicName(name) {
+  if (!name || !topicsState) return name || null;
+  let cur = name;
+  const seen = {};
+  const red = topicsState.redirects || {};
+  while (cur != null && Object.prototype.hasOwnProperty.call(red, cur)) {
+    if (seen[cur]) return null; // cycle guard — should never happen
+    seen[cur] = true;
+    cur = red[cur];
+  }
+  return cur;
+}
+/* Every name in a redirect chain, for matching notes filed under a name
+   that redirected through a deleted topic. */
+function redirectChain(name) {
+  const chain = [];
+  if (!topicsState) return chain;
+  let cur = name;
+  const seen = {};
+  const red = topicsState.redirects || {};
+  while (cur != null && Object.prototype.hasOwnProperty.call(red, cur)) {
+    if (seen[cur]) break;
+    seen[cur] = true;
+    chain.push(cur);
+    cur = red[cur];
+  }
+  return chain;
+}
+/* Does a note filed under noteCat belong on cat's page? "All" shows
+   everything; a live topic's page shows notes in that topic or any
+   descendant; a deleted topic's page shows notes filed under it (or
+   under names that redirected through it). */
+function noteMatchesCategory(noteCat, cat) {
+  if (cat === "All") return true;
+  const resolved = resolveTopicName(noteCat);
+  if (topicByName(cat)) {
+    if (resolved == null) return false;
+    return topicSubtreeNames(cat).indexOf(resolved) >= 0;
+  }
+  if (noteCat === cat) return true;
+  return redirectChain(noteCat).indexOf(cat) >= 0;
+}
+/* Notes in this topic's subtree (direct + descendants, via redirects). */
+function topicNoteCount(id) {
+  const t = topicById(id);
+  if (!t) return 0;
+  const names = topicSubtreeNames(t.name);
+  return latestNotes().filter(p => {
+    const r = resolveTopicName(p.category || "General");
+    return r != null && names.indexOf(r) >= 0;
+  }).length;
+}
+
+/* ---------- create / delete ---------- */
+function topicSlugFor(name) {
+  let base = categorySlug(name) || "topic";
+  let id = base, n = 2;
+  while (topicsState.topics.some(t => t.id === id)) id = base + "-" + (n++);
+  return id;
+}
+function createTopic(name, parentId) {
+  name = String(name || "").trim();
+  if (!name) return { error: "Give the topic a name." };
+  if (name.length > 100) return { error: "Keep the name under 100 characters." };
+  if (topicsState.topics.some(t => t.name.toLowerCase() === name.toLowerCase()))
+    return { error: "A topic called \"" + name + "\" already exists." };
+  const parent = parentId ? topicById(parentId) : null;
+  if (parentId && !parent) return { error: "That parent topic no longer exists." };
+  const topic = { id: topicSlugFor(name), name, parentId: parent ? parent.id : null, createdAt: new Date().toISOString() };
+  topicsState.topics.push(topic);
+  // A re-created name is live again — drop any redirect left over from its deletion.
+  if (Object.prototype.hasOwnProperty.call(topicsState.redirects, name)) delete topicsState.redirects[name];
+  // Make sure the new node is visible: open its whole parent chain.
+  let p = parent;
+  while (p) { topicsOpen[p.id] = true; p = p.parentId ? topicById(p.parentId) : null; }
+  try { localStorage.setItem(TOPICS_OPEN_KEY, JSON.stringify(topicsOpen)); } catch (e) {}
+  saveTopics();
+  return { topic };
+}
+/* Children re-parent to the deleted topic's parent; notes filed under it
+   move up via the redirects map. Returns what moved, for the confirm UI. */
+function deleteTopic(id) {
+  const t = topicById(id);
+  if (!t) return { error: "Topic not found." };
+  const kids = topicChildren(id);
+  const parent = t.parentId ? topicById(t.parentId) : null;
+  kids.forEach(k => { k.parentId = t.parentId; });
+  topicsState.redirects[t.name] = parent ? parent.name : null;
+  topicsState.topics = topicsState.topics.filter(x => x.id !== id);
+  delete topicsOpen[id];
+  saveTopics();
+  return { topic: t, movedKids: kids.length, parentName: parent ? parent.name : null };
+}
+function confirmDeleteTopic(id) {
+  const t = topicById(id);
+  if (!t) return;
+  const kids = topicChildren(id);
+  const parent = t.parentId ? topicById(t.parentId) : null;
+  const notes = topicNoteCount(id);
+  const msg = "Delete topic \"" + t.name + "\"?\n\n" +
+    (kids.length ? kids.length + " sub-topic" + (kids.length === 1 ? "" : "s") + " will move up to " + (parent ? "\"" + parent.name + "\"" : "the top level") + ".\n" : "") +
+    (notes ? notes + " note" + (notes === 1 ? "" : "s") + " filed under it will move up too.\n" : "") +
+    "This cannot be undone.";
+  if (!confirm(msg)) return;
+  const wasDetail = currentTopicDetailId === id;
+  if (wasDetail) currentTopicDetailId = null;
+  deleteTopic(id);
+  if (wasDetail && (location.hash || "").indexOf("#topic-") === 0) location.hash = "";
+  const st = $("topicsStatus");
+  if (st) {
+    st.textContent = "[+] Topic \"" + t.name + "\" deleted — its sub-topics and notes moved up.";
+    st.classList.remove("error");
+  }
+  logActivity("[>] deleted topic: " + t.name);
+}
+
+/* ---------- rendering: tree / grid / table ---------- */
+function renderTopics() {
+  const browser = $("topicsBrowser");
+  if (!browser || !topicsState) return; // only the Topics page has the browser
+  document.querySelectorAll(".topics-view-btn").forEach(b => {
+    const on = b.dataset.view === topicsView;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const detail = $("topicsDetail");
+  if (currentTopicDetailId) {
+    renderTopicDetail();
+    if (detail) detail.hidden = false;
+    browser.hidden = true;
+  } else {
+    if (detail) detail.hidden = true;
+    browser.hidden = false;
+  }
+  if (topicsView === "tree") browser.innerHTML = renderTopicsTree();
+  else if (topicsView === "grid") browser.innerHTML = renderTopicsGrid();
+  else browser.innerHTML = renderTopicsTable();
+  const empty = $("topicsEmpty");
+  if (empty) empty.hidden = topicsState.topics.length !== 0;
+  bindTopicsBrowser(browser);
+}
+function renderTopicsTree() {
+  const build = parentId => {
+    const kids = topicChildren(parentId);
+    if (!kids.length) return "";
+    return '<ul class="topics-tree">' + kids.map(t => {
+      const subs = topicChildren(t.id);
+      const open = !!topicsOpen[t.id];
+      const notes = topicNoteCount(t.id);
+      return '<li class="tree-node" data-topic-id="' + esc(t.id) + '">' +
+        '<div class="tree-row">' +
+          (subs.length
+            ? '<button type="button" class="tree-chevron' + (open ? " open" : "") + '" data-toggle-topic="' + esc(t.id) + '" aria-expanded="' + open + '" aria-label="Expand or collapse ' + esc(t.name) + '">▸</button>'
+            : '<span class="tree-chevron-spacer" aria-hidden="true"></span>') +
+          '<a class="tree-name" href="#topic-' + esc(t.id) + '">' + esc(t.name) + "</a>" +
+          '<span class="tree-counts">' + notes + " note" + (notes === 1 ? "" : "s") + " · " + subs.length + " subtopic" + (subs.length === 1 ? "" : "s") + "</span>" +
+          '<button type="button" class="tree-del" data-del-topic="' + esc(t.id) + '" title="Delete topic ' + esc(t.name) + '">✕</button>' +
+        "</div>" +
+        (subs.length ? '<div class="tree-children' + (open ? "" : " collapsed") + '"><div class="tree-children-inner">' + build(t.id) + "</div></div>" : "") +
+      "</li>";
+    }).join("") + "</ul>";
+  };
+  return build(null);
+}
+function renderTopicsGrid() {
+  return '<div class="topics-grid">' + flattenTopics().map(({ t, depth }) => {
+    const parent = t.parentId ? topicById(t.parentId) : null;
+    return '<article class="topic-card" data-topic-id="' + esc(t.id) + '">' +
+      '<h3><a href="#topic-' + esc(t.id) + '">' + esc(t.name) + "</a></h3>" +
+      '<p class="topic-card-parent">' + (parent ? "in " + esc(parent.name) : "Top level") + "</p>" +
+      '<p class="topic-card-counts">' + topicNoteCount(t.id) + " notes · " + topicChildren(t.id).length + " subtopics</p>" +
+      '<button type="button" class="tree-del" data-del-topic="' + esc(t.id) + '" title="Delete topic ' + esc(t.name) + '">✕ Delete</button>' +
+    "</article>";
+  }).join("") + "</div>";
+}
+function renderTopicsTable() {
+  const rows = flattenTopics().map(({ t, depth }) => {
+    const parent = t.parentId ? topicById(t.parentId) : null;
+    return "<tr>" +
+      '<td><a href="#topic-' + esc(t.id) + '">' + esc("— ".repeat(depth) + t.name) + "</a></td>" +
+      "<td>" + (parent ? esc(parent.name) : "—") + "</td>" +
+      "<td>" + topicNoteCount(t.id) + "</td>" +
+      "<td>" + topicChildren(t.id).length + "</td>" +
+      "<td>" + esc(fmtDate(t.createdAt)) + "</td>" +
+      '<td><a href="#topic-' + esc(t.id) + '">Open</a> &nbsp;·&nbsp; <button type="button" class="link-btn danger" data-del-topic="' + esc(t.id) + '">Delete</button></td>' +
+    "</tr>";
+  }).join("");
+  return '<table class="topics-table"><thead><tr><th>Topic</th><th>Parent</th><th>Notes</th><th>Subtopics</th><th>Created</th><th></th></tr></thead><tbody>' + rows + "</tbody></table>";
+}
+function bindTopicsBrowser(browser) {
+  browser.onclick = e => {
+    const tog = e.target.closest ? e.target.closest("[data-toggle-topic]") : null;
+    if (tog) { toggleTopicOpen(tog.dataset.toggleTopic); return; }
+    const del = e.target.closest ? e.target.closest("[data-del-topic]") : null;
+    if (del) { confirmDeleteTopic(del.dataset.delTopic); return; }
+  };
+}
+/* Expand/collapse animates in place (no full re-render, so the ~260ms
+   ease actually plays); the open set persists across visits. */
+function toggleTopicOpen(id) {
+  topicsOpen[id] = !topicsOpen[id];
+  try { localStorage.setItem(TOPICS_OPEN_KEY, JSON.stringify(topicsOpen)); } catch (e) {}
+  const btn = document.querySelector('[data-toggle-topic="' + id + '"]');
+  if (!btn) return;
+  btn.classList.toggle("open", !!topicsOpen[id]);
+  btn.setAttribute("aria-expanded", topicsOpen[id] ? "true" : "false");
+  const node = btn.closest ? btn.closest(".tree-node") : null;
+  const kids = node ? node.querySelector(".tree-children") : null;
+  if (kids) kids.classList.toggle("collapsed", !topicsOpen[id]);
+}
+function setTopicsView(v) {
+  if (["tree", "grid", "table"].indexOf(v) < 0) v = "tree";
+  topicsView = v;
+  try { localStorage.setItem(TOPICS_VIEW_KEY, v); } catch (e) {}
+  const browser = $("topicsBrowser");
+  renderTopics();
+  if (browser) {
+    browser.classList.remove("topics-anim");
+    void browser.offsetWidth; // restart the fade/slide
+    browser.classList.add("topics-anim");
+  }
+}
+
+/* ---------- topic detail: #topic-<id> on the Topics page ---------- */
+function openTopicDetail(id) {
+  const t = topicById(id);
+  if (!t) { closeTopicDetail(); return false; }
+  currentTopicDetailId = id;
+  if ((location.hash || "") !== "#topic-" + id) location.hash = "topic-" + id;
+  renderTopics();
+  return true;
+}
+function closeTopicDetail() {
+  if (!currentTopicDetailId) return;
+  currentTopicDetailId = null;
+  renderTopics();
+}
+function renderTopicDetail() {
+  const t = topicById(currentTopicDetailId);
+  const el = $("topicsDetail");
+  if (!t || !el) return;
+  const crumbs = topicBreadcrumb(t.id);
+  const subs = topicChildren(t.id);
+  const names = topicSubtreeNames(t.name);
+  const notes = latestNotes().filter(p => {
+    const r = resolveTopicName(p.category || "General");
+    return r != null && names.indexOf(r) >= 0;
+  });
+  el.innerHTML =
+    '<p class="topics-crumb"><a href="topics.html">Topics</a>' +
+    crumbs.map(c => ' <span aria-hidden="true">›</span> ' + (c.id === t.id
+      ? "<strong>" + esc(c.name) + "</strong>"
+      : '<a href="#topic-' + esc(c.id) + '">' + esc(c.name) + "</a>")).join("") + "</p>" +
+    "<h3>" + esc(t.name) + "</h3>" +
+    '<p class="topics-detail-meta">' + notes.length + " note" + (notes.length === 1 ? "" : "s") +
+      " in this topic and its subtopics · " + subs.length + " subtopic" + (subs.length === 1 ? "" : "s") + "</p>" +
+    '<div class="section-actions"><button type="button" class="btn secondary small" id="topicsDetailNewSub">+ New sub-topic</button>' +
+    ' <button type="button" class="btn ghost small danger-btn" id="topicsDetailDel">Delete topic</button></div>' +
+    (subs.length
+      ? "<h4>Sub-topics</h4>" + '<div class="topics-subchips">' +
+        subs.map(s => '<a class="topic-chip" href="#topic-' + esc(s.id) + '">' + esc(s.name) + "</a>").join("") + "</div>"
+      : "") +
+    "<h4>Notes</h4>" +
+    (notes.length
+      ? '<ul class="topics-notes">' + notes.map(p =>
+          '<li><a href="' + esc(detailUrl(Number(p.id))) + '" target="_blank" rel="noopener">' + esc(p.title || "Untitled") + "</a>" +
+          '<span class="topic-note-meta">' + esc(p.category || "General") + " · " + esc(fmtDate(p.created_at)) + "</span></li>").join("") + "</ul>"
+      : '<p class="empty-state">No notes in this topic yet — capture one and file it under ' + esc(t.name) + ".</p>");
+  const nb = $("topicsDetailNewSub");
+  if (nb) nb.addEventListener("click", () => openTopicsNewForm(t.id));
+  const db = $("topicsDetailDel");
+  if (db) db.addEventListener("click", () => confirmDeleteTopic(t.id));
+}
+
+/* ---------- new-topic form ---------- */
+function fillTopicParentSelect(sel, selectedId) {
+  if (!sel) return;
+  const items = flattenTopics().filter(({ depth }) => depth < 5);
+  sel.innerHTML = '<option value="">Top level</option>' + items.map(({ t, depth }) =>
+    '<option value="' + esc(t.id) + '"' + (t.id === selectedId ? " selected" : "") + ">" +
+    esc("— ".repeat(depth) + t.name) + "</option>").join("");
+}
+function openTopicsNewForm(parentId) {
+  const form = $("topicsNewForm");
+  if (!form) return;
+  fillTopicParentSelect($("topicsParentSelect"), parentId || null);
+  form.hidden = false;
+  const name = $("topicsNewName");
+  if (name) { name.value = ""; name.focus(); }
+}
+function submitNewTopic(e) {
+  if (e) e.preventDefault();
+  const nameEl = $("topicsNewName");
+  const parentEl = $("topicsParentSelect");
+  const status = $("topicsStatus");
+  const res = createTopic(nameEl ? nameEl.value : "", parentEl ? parentEl.value : null);
+  if (res.error) {
+    if (status) { status.textContent = "[!] " + res.error; status.classList.add("error"); }
+    return;
+  }
+  if (status) {
+    status.textContent = "[+] Topic \"" + res.topic.name + "\" created.";
+    status.classList.remove("error");
+  }
+  const form = $("topicsNewForm");
+  if (form) form.hidden = true;
+  logActivity("[>] created topic: " + res.topic.name);
+  const node = document.querySelector('[data-topic-id="' + res.topic.id + '"]');
+  if (node) node.classList.add("topics-flash");
+}
+
+/* ---------- init (called first in startApp; bindings only exist on the Topics page) ---------- */
+function initTopics() {
+  initTopicsState();
+  on("topicsNewBtn", "click", () => openTopicsNewForm(null));
+  on("topicsNewCancel", "click", () => { const f = $("topicsNewForm"); if (f) f.hidden = true; });
+  on("topicsNewForm", "submit", submitNewTopic);
+  document.querySelectorAll(".topics-view-btn").forEach(b =>
+    b.addEventListener("click", () => setTopicsView(b.dataset.view)));
+  renderTopics();
 }
 
 /* ---------------- shared Supabase insert (quick capture + publish + maps) ----
@@ -1415,6 +1952,7 @@ function startMatrixRain() {
 const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Home", run: () => window.open(pageUrl("index.html"), "_blank") },
   { tag: "go", label: "Go to All Notes", run: () => window.open(pageUrl("notes.html"), "_blank") },
+  { tag: "go", label: "Go to Topics", run: () => window.open(pageUrl("topics.html"), "_blank") },
   ...CATEGORIES.map(c => ({ tag: "go", label: "Go to " + c, run: () => window.open(categoryPageUrl(c), "_blank") })),
   { tag: "go", label: "Go to Network Maps", run: () => window.open(pageUrl("maps.html"), "_blank") },
   { tag: "go", label: "Go to Images", run: () => window.open(pageUrl("images.html"), "_blank") },
@@ -2200,6 +2738,7 @@ function on(id, event, fn) {
 function startApp() {
   if (appStarted) return;
   appStarted = true;
+  initTopics(); // loads the topic tree first — tabs, tiles and selects render from it
   buildCategoryUI();
   renderDrafts();
   renderTasks();

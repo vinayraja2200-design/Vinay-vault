@@ -45,6 +45,7 @@ and create button:
 - `images.html` — Images gallery: lab images + upload.
 - `tasks.html` — Tasks board (To do / In progress / Done).
 - `trash.html` — Trash: deleted items + Restore.
+- `topics.html` — Topics: his own tree of tabs (create / delete, tree / grid / table views, `#topic-<id>` detail). The tree is stored as a hidden System row in Supabase and mirrored to localStorage.
 
 All pages share `style.css` and the four JS files, and every page carries
 the MFA lock overlay — a locked page shows the login/setup screen, never
@@ -55,7 +56,7 @@ script runs everywhere.
 
 **Pages are generated, not hand-written.** `index.source.html` is the
 template (a copy of the old single-page `index.html`) and
-`gen-pages.mjs` slices its sections out and assembles all 18 pages —
+`gen-pages.mjs` slices its sections out and assembles all 19 pages —
 edit the template and run `node gen-pages.mjs` to regenerate; never
 hand-edit a generated page's shared sections. `gen-pages.mjs`,
 `index.source.html` and `harness.mjs` live only in the working copy:

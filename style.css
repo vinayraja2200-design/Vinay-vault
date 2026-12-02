@@ -16,6 +16,13 @@
   --panel2: #0b170d;
   --tab-bg: #0b2a5b; /* category tabs: dark blue (was --panel near-black) */
   --tab-line: #1e4e9e;
+  --topic-bg: #0d2c5c; /* Topics area: soft dark-blue panels, calmer than the neon chrome */
+  --topic-bg2: #123a72;
+  --topic-line: #2a5290;
+  --topic-ink: #dbe7ff;
+  --topic-muted: #9db4d8;
+  --topic-active-bg: #1e4e9e;
+  --topic-on-active: #ffffff;
   --line: #1d3a24;
   --line-bright: #2f5c39;
   --green: #00ff41;
@@ -45,6 +52,13 @@ html[data-theme="light"] {
   --panel2: #f2f7ef;
   --tab-bg: #d7e5ff; /* light blue tabs in light theme */
   --tab-line: #a8c0ee;
+  --topic-bg: #e3ecfb; /* Topics area in light theme: soft blue-grey */
+  --topic-bg2: #d3e1f8;
+  --topic-line: #b3c8ea;
+  --topic-ink: #1d2f4d;
+  --topic-muted: #4a6288;
+  --topic-active-bg: #2f5cb8;
+  --topic-on-active: #ffffff;
   --line: #c4d8c6;
   --line-bright: #93b896;
   --green: #00731f;
@@ -583,6 +597,82 @@ details.note-section summary:hover { color: var(--green-soft); }
 }
 .trash-item .trash-meta { color: var(--muted); font-size: 13px; margin-top: 4px; }
 .trash-item .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* ---------- Topics — the tree of tabs he creates himself ----------
+   Cozy, cool, calm: soft dark-blue panels (built on the #0b2a5b the tabs
+   use now), warm muted text, generous rounding, soft shadows. Light
+   theme gets a soft blue-grey equivalent (see the variables). Motion is
+   Antigravity-calm: ~260ms eases on expand/collapse, view switches and
+   new nodes — no flashing, no neon pulses in this section. */
+.topics-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+.topics-view-toggle { display: flex; gap: 6px; }
+.topics-view-btn { border-color: var(--topic-line); color: var(--topic-muted); background: transparent; transition: background-color 260ms ease, color 260ms ease, border-color 260ms ease; }
+.topics-view-btn:hover { color: var(--topic-ink); border-color: var(--topic-ink); }
+.topics-view-btn.active { background: var(--topic-active-bg); border-color: var(--topic-active-bg); color: var(--topic-on-active); }
+.topics-new-form { background: var(--topic-bg); border: 1px solid var(--topic-line); border-radius: 14px; padding: 18px; margin-bottom: 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.topics-new-row { display: flex; gap: 16px; flex-wrap: wrap; }
+@keyframes topics-fade-slide { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+.topics-anim { animation: topics-fade-slide 260ms ease both; }
+.topics-flash { animation: topics-fade-slide 320ms ease both; }
+/* Tree view (OSINT-framework style): nested indents, guide lines,
+   chevrons that rotate open, counts on the right, delete on hover. */
+.topics-tree { list-style: none; }
+.tree-node { margin-bottom: 2px; }
+.tree-row { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 10px; transition: background-color 260ms ease; }
+.tree-row:hover { background: var(--topic-bg); }
+.tree-chevron { background: none; border: none; color: var(--topic-muted); font-size: 14px; line-height: 1; cursor: pointer; padding: 4px; transition: transform 260ms ease, color 260ms ease; }
+.tree-chevron.open { transform: rotate(90deg); }
+.tree-chevron:hover { color: var(--topic-ink); }
+.tree-chevron-spacer { width: 22px; flex: 0 0 auto; }
+.tree-name { color: var(--topic-ink); font-weight: 700; text-decoration: none; }
+.tree-name:hover { text-decoration: underline; }
+.tree-counts { color: var(--topic-muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.tree-del { background: none; border: none; color: var(--faint); cursor: pointer; padding: 4px 6px; border-radius: 6px; font-size: 13px; transition: color 200ms ease, background-color 200ms ease; }
+.tree-del:hover { color: var(--red); background: rgba(255, 59, 92, 0.12); }
+.tree-children { display: grid; grid-template-rows: 1fr; opacity: 1; transition: grid-template-rows 260ms ease, opacity 260ms ease; }
+.tree-children.collapsed { grid-template-rows: 0fr; opacity: 0; }
+.tree-children-inner { overflow: hidden; min-height: 0; }
+.tree-children-inner > .topics-tree { margin-left: 18px; padding-left: 14px; border-left: 1px solid var(--topic-line); }
+/* Grid view: soft cards that lift gently on hover. */
+.topics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.topic-card { background: var(--topic-bg); border: 1px solid var(--topic-line); border-radius: 14px; padding: 16px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22); transition: transform 260ms ease, box-shadow 260ms ease, background-color 260ms ease; }
+.topic-card:hover { transform: translateY(-2px); background: var(--topic-bg2); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3); }
+.topic-card h3 { margin-bottom: 4px; }
+.topic-card h3 a { color: var(--topic-ink); text-decoration: none; }
+.topic-card h3 a:hover { text-decoration: underline; }
+.topic-card-parent, .topic-card-counts { color: var(--topic-muted); font-size: 13px; }
+.topic-card .tree-del { margin-top: 10px; padding-left: 0; }
+/* Table view: one calm row per topic. */
+.topics-table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--topic-bg); border: 1px solid var(--topic-line); border-radius: 14px; overflow: hidden; }
+.topics-table th, .topics-table td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--topic-line); font-size: 13px; }
+.topics-table th { color: var(--topic-muted); font-size: 12px; letter-spacing: 0.04em; }
+.topics-table tr:last-child td { border-bottom: none; }
+.topics-table tbody tr { transition: background-color 200ms ease; }
+.topics-table tbody tr:hover { background: var(--topic-bg2); }
+.topics-table a { color: var(--topic-ink); }
+/* Topic detail: breadcrumb, sub-topic chips, notes in this subtree. */
+.topics-detail { background: var(--topic-bg); border: 1px solid var(--topic-line); border-radius: 14px; padding: 18px; margin-bottom: 18px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22); }
+.topics-crumb { color: var(--topic-muted); font-size: 13px; margin-bottom: 8px; }
+.topics-crumb a { color: var(--topic-muted); }
+.topics-crumb strong { color: var(--topic-ink); }
+.topics-detail-meta { color: var(--topic-muted); font-size: 13px; margin-bottom: 12px; }
+.topics-subchips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.topic-chip { display: inline-block; padding: 7px 13px; border-radius: 999px; border: 1px solid var(--topic-line); background: var(--topic-bg2); color: var(--topic-ink); text-decoration: none; font-weight: 700; font-size: 13px; transition: transform 200ms ease, background-color 200ms ease; }
+.topic-chip:hover { transform: translateY(-1px); }
+.topics-notes { list-style: none; }
+.topics-notes li { padding: 8px 0; border-bottom: 1px solid var(--topic-line); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.topics-notes li:last-child { border-bottom: none; }
+.topics-notes a { color: var(--topic-ink); font-weight: 700; text-decoration: none; }
+.topics-notes a:hover { text-decoration: underline; }
+.topic-note-meta { color: var(--topic-muted); font-size: 12px; white-space: nowrap; }
+/* The Topics tile on the home grid stands out in soft blue. */
+.grid a.topics-tile { background: var(--topic-bg); border-color: var(--topic-line); color: var(--topic-ink); }
+.grid a.topics-tile:hover { border-color: var(--topic-ink); color: var(--topic-ink); box-shadow: 0 0 14px rgba(42, 82, 144, 0.35); }
+@media (max-width: 700px) { .topics-grid { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) {
+  .topics-anim, .topics-flash, .tree-children, .tree-chevron, .tree-row,
+  .topic-card, .topic-chip, .topics-view-btn, .topics-table tbody tr { transition: none !important; animation: none !important; }
+}
 
 /* ---------- Lock screen (User ID + password + Microsoft Authenticator MFA) ---------- */
 /* The head script sets data-lock="skip" when this tab already has a session
