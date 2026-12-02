@@ -30,12 +30,15 @@
    dashboard Table Editor. Images are notes in category "Images" whose
    content is one Markdown image line.
    NEW TAB BY DEFAULT: opening anything — a note card, a map card, an image,
-   a palette result — opens that item in a NEW browser tab as its own page
-   (detailUrl / mapUrl with the #note-<id> / #map-<id> hash). Nothing opens
-   inline on the main page any more; the detail view, map builder and editor
-   you see are always inside the tab that item opened in. The NEW INTEL
-   quick-capture box stays inline for fast capture, and #new opens a blank
-   editor in a new tab.
+   a palette result, or a category tab — opens that item in a NEW browser
+   tab as its own page (detailUrl / mapUrl with the #note-<id> / #map-<id>
+   hash; category pages use the #cat-<slug> hash, e.g. #cat-networking).
+   Nothing opens inline on the main page any more; the detail view, map
+   builder and editor you see are always inside the tab that item opened
+   in. The NEW INTEL quick-capture box stays inline for fast capture, and
+   #new opens a blank editor in a new tab. Clicking a category tab that is
+   already active in this tab does nothing; any other tab opens its page
+   in a new tab and leaves this one alone.
    THEME: dark hacker theme is the default; the header toggle switches to
    a light professional theme. The choice persists in localStorage
    ("vv_theme") and is applied before first paint by the inline script in
@@ -57,6 +60,22 @@ const CATEGORIES = [
 ];
 const MAP_CATEGORY = "Network Maps";
 const IMAGE_CATEGORY = "Images";
+
+/* Category pages: every Knowledge Base tab opens as its own page in a NEW
+   browser tab (see openCategoryInNewTab), via the #cat-<slug> hash.
+   Slugs are URL-safe, lowercase, and round-trip back to the category
+   ("NAC & Zero Trust" -> "nac-zero-trust"; "All" -> "all"). */
+function categorySlug(c) {
+  return String(c).toLowerCase().replace(/&/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+function categoryFromSlug(slug) {
+  if (slug === "all") return "All";
+  const hit = CATEGORIES.find(c => categorySlug(c) === slug);
+  return hit || null;
+}
+function catUrl(c) {
+  return location.origin + location.pathname + "#cat-" + categorySlug(c);
+}
 const THEME_KEY = "vv_theme";
 
 const DRAFTS_KEY = "vv_drafts";
@@ -408,9 +427,10 @@ function closeDetail() {
 }
 
 /* Deep links: #note-<id> opens that note; #map-<id> opens that map in the
-   builder; any other hash closes the detail view. A fresh tab opened on a
-   #note- or #map- link loads straight into that item (routeFromHash runs
-   after the first vault sync). */
+   builder; #cat-<slug> filters the Knowledge Base to that category
+   ("all" = All). A fresh tab opened on a #note-, #map- or #cat- link loads
+   straight into that item / category (routeFromHash runs after the first
+   vault sync); any other hash closes the detail view. */
 function routeFromHash() {
   const hash = location.hash || "";
   if (hash === "#new") { enterNewNoteMode(); return; }
@@ -421,6 +441,17 @@ function routeFromHash() {
   if (imageNewMode) exitNewImageMode();
   if (hash === "#task-new") { enterNewTaskMode(); return; }
   if (taskNewMode) exitNewTaskMode();
+  const cm = hash.match(/^#cat-([a-z0-9-]+)$/);
+  if (cm) {
+    const cat = categoryFromSlug(cm[1]);
+    if (cat) {
+      setCategory(cat);
+    } else {
+      logActivity("[!] unknown category link #cat-" + cm[1] + " — showing All");
+      setCategory("All");
+    }
+    return;
+  }
   const m = hash.match(/^#note-(\d+)$/);
   if (m) {
     const id = Number(m[1]);
@@ -718,20 +749,22 @@ function renderTrashList() {
   }));
 }
 
-/* Category tabs + the original category grid both filter posts. */
+/* Category tabs + the original category grid. Clicking one opens that
+   category as its own page in a NEW browser tab — the tabs are pages now,
+   not inline filters (see openCategoryInNewTab). */
 function buildCategoryUI() {
   const tabs = $("categoryTabs");
   const all = ["All"].concat(CATEGORIES);
   tabs.innerHTML = all.map(c =>
     '<button type="button" class="tab' + (c === activeCategory ? " active" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + "</button>"
   ).join("");
-  tabs.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => setCategory(b.dataset.cat)));
+  tabs.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => openCategoryInNewTab(b.dataset.cat)));
 
   const grid = $("categoryGrid");
   grid.innerHTML = CATEGORIES.map(c =>
     '<div data-cat="' + esc(c) + '" class="' + (c === activeCategory ? "active" : "") + '">' + esc(c) + "</div>"
   ).join("");
-  grid.querySelectorAll("div").forEach(d => d.addEventListener("click", () => setCategory(d.dataset.cat)));
+  grid.querySelectorAll("div").forEach(d => d.addEventListener("click", () => openCategoryInNewTab(d.dataset.cat)));
 
   const fillSelect = sel => {
     sel.innerHTML = CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
@@ -742,6 +775,16 @@ function buildCategoryUI() {
   const tf = $("taskFilterCategory");
   tf.innerHTML = '<option value="all">All categories</option>' +
     CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
+}
+/* A category tab / grid tile opens that category as its own page in a NEW
+   browser tab (catUrl, #cat-<slug> hash). Clicking the category already
+   active in this tab does nothing — this tab stays exactly as it is.
+   (Internal filter switches — quick capture, publish, the palette — still
+   use setCategory directly and stay inline.) */
+function openCategoryInNewTab(c) {
+  if (c === activeCategory) return;
+  window.open(catUrl(c), "_blank");
+  logActivity("[>] opened category page: " + c);
 }
 function setCategory(c) {
   activeCategory = c;
@@ -2037,7 +2080,7 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 /* Everything below used to run on DOMContentLoaded; now it runs only after
    the lock is unlocked (or skipped via a valid session / remembered device).
-   Deep links (#note-<id>, #map-<id>) are honoured because routeFromHash()
+   Deep links (#note-<id>, #map-<id>, #cat-<slug>) are honoured because routeFromHash()
    runs after fetchPosts() here, exactly as before. */
 function startApp() {
   if (appStarted) return;
