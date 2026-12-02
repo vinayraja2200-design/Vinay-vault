@@ -14,6 +14,8 @@
   --bg2: #050a06;
   --panel: #081009;
   --panel2: #0b170d;
+  --tab-bg: #0b2a5b; /* category tabs: dark blue (was --panel near-black) */
+  --tab-line: #1e4e9e;
   --line: #1d3a24;
   --line-bright: #2f5c39;
   --green: #00ff41;
@@ -41,6 +43,8 @@ html[data-theme="light"] {
   --bg2: #e6efe2;
   --panel: #ffffff;
   --panel2: #f2f7ef;
+  --tab-bg: #d7e5ff; /* light blue tabs in light theme */
+  --tab-line: #a8c0ee;
   --line: #c4d8c6;
   --line-bright: #93b896;
   --green: #00731f;
@@ -233,8 +237,8 @@ kbd {
 .grid div.active, .grid a.active { border-color: var(--green); background: rgba(0,255,65,0.1); color: var(--green); text-shadow: 0 0 8px rgba(0,255,65,0.6); }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .tab {
-  padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line);
-  background: var(--panel); cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted);
+  padding: 7px 13px; border-radius: 999px; border: 1px solid var(--tab-line);
+  background: var(--tab-bg); cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted);
 }
 .tab:hover { border-color: var(--green); color: var(--green); }
 .tab.active { background: var(--green); border-color: var(--green); color: var(--on-green); box-shadow: 0 0 14px rgba(0,255,65,0.4); }
