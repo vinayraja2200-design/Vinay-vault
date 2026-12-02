@@ -28,22 +28,20 @@ try {
 </script>
 <link rel="stylesheet" href="style.css" />
 </head>
-<body>
+<body data-page="home">
 <!-- CRT scanlines + vignette overlay -->
 <div class="scanlines" aria-hidden="true"></div>
 
 <header class="navbar">
   <div class="logo"><span class="logo-glyph">[&gt;_]</span> VINAY<span class="logo-accent">_VAULT</span><span class="cursor" aria-hidden="true">&#9608;</span></div>
   <nav class="nav-links" aria-label="Main navigation">
-    <a href="#dashboard">~/dashboard</a>
-    <a href="#blog">~/knowledge-base</a>
-    <a href="#maps">~/network-maps</a>
-    <a href="#images">~/images</a>
-    <a href="#trash">~/trash</a>
-    <a href="#new" target="_blank" rel="noopener">~/write</a>
-    <a href="#tasks">~/tasks</a>
-    <a href="#lab">~/cyber-lab</a>
-    <a href="#portfolio">~/portfolio</a>
+    <a href="index.html" target="_blank" rel="noopener">~/home</a>
+    <a href="notes.html" target="_blank" rel="noopener">~/notes</a>
+    <a href="maps.html" target="_blank" rel="noopener">~/network-maps</a>
+    <a href="images.html" target="_blank" rel="noopener">~/images</a>
+    <a href="tasks.html" target="_blank" rel="noopener">~/tasks</a>
+    <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
+    <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
   </nav>
   <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
   <button type="button" class="btn ghost small theme-toggle-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Switch to light theme">☀ LIGHT</button>
@@ -59,9 +57,9 @@ try {
     <p class="hero-sub">A private digital vault for firewall concepts, SOC investigations, SIEM use cases, network troubleshooting, lab exercises and security research. Written by <strong>Vinay Bandaru</strong> — Senior Network Security Engineer, Palo Alto &amp; Cloud Security, CCNP &amp; CEH.</p>
     <div class="hero-buttons">
       <a href="#quick-capture" class="btn primary glitch-btn">+ NEW INTEL</a>
-      <a href="#blog" class="btn secondary">Browse Knowledge Base</a>
-      <a href="#maps" class="btn secondary">Network Maps</a>
-      <a href="#tasks" class="btn secondary">View Tasks</a>
+      <a href="notes.html" target="_blank" rel="noopener" class="btn secondary">Browse Knowledge Base</a>
+      <a href="maps.html" target="_blank" rel="noopener" class="btn secondary">Network Maps</a>
+      <a href="tasks.html" target="_blank" rel="noopener" class="btn secondary">View Tasks</a>
     </div>
     <p class="shortcut-hint">Press <kbd>Ctrl</kbd>+<kbd>K</kbd> anywhere to open the command palette — jump, search, capture, export.</p>
     <div class="hero-stats" id="vaultStats">
@@ -132,248 +130,11 @@ try {
   </div>
 </section>
 
-<!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
-<section class="section" id="blog">
-  <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// the vault</span></h2>
-  <p class="section-subtitle">Every note you have captured, segregated by topic. Pick a tab, or search across everything. Click a card to open the note in a <strong>new browser tab</strong> — read it, edit it, add sections, images and reference links, all in that tab. Each card also has "Delete" to move it to Trash. Each note has its own link (<code>#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
-
-  <div class="search-row">
-    <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
-  </div>
-
+<section class="section" id="browse">
+  <h2><span class="prompt">&gt;_</span> KNOWLEDGE BASE <span class="section-tag">// pick a page</span></h2>
+  <p class="section-subtitle">Every topic has its own page now — pick one and it opens in a new browser tab with everything for that topic on it. The full list of notes lives on the <a href="notes.html" target="_blank" rel="noopener">All Notes page</a>.</p>
   <div class="tabs" id="categoryTabs" role="tablist" aria-label="Post categories"></div>
-
   <div class="grid category-grid" id="categoryGrid"></div>
-
-  <div class="vault-toolbar">
-    <span class="vault-count" id="vaultCount"></span>
-    <span class="vault-toolbar-actions">
-      <button type="button" class="btn ghost small" id="exportJsonBtn" title="Download all notes as JSON">⬇ EXPORT .JSON</button>
-      <button type="button" class="btn ghost small" id="exportMdBtn" title="Download all notes as Markdown">⬇ EXPORT .MD</button>
-    </span>
-  </div>
-
-  <div id="postsGrid" class="posts-grid"></div>
-  <p class="empty-state" id="postsEmpty" hidden>[!] No notes in this category yet. Capture the first one above.</p>
-  <p class="empty-state error" id="postsError" hidden>[!] Could not load notes from Supabase. Check your connection and refresh — drafts saved on this device are still available below.</p>
-
-  <!-- Note detail view: one note, opened in its own view, deep-linkable via #note-<id> -->
-  <article id="detailView" class="reader detail-view" hidden>
-    <button class="btn secondary small" id="detailBack">&larr; Back to all notes</button>
-    <p class="reader-meta"><span id="detailCategory"></span> &bull; <span id="detailDate"></span> &bull; <span id="detailTime"></span> <span id="detailVersion" class="version-badge"></span></p>
-    <h3 id="detailTitle"></h3>
-    <p id="detailOldBanner" class="old-version-banner" hidden>Viewing an older version of this note (read-only). <button type="button" class="link-btn" id="viewLatestBtn">View latest version &rarr;</button></p>
-    <div id="detailBody" class="reader-body detail-body"></div>
-    <div id="detailRefs" class="detail-refs" hidden>
-      <h4>References</h4>
-      <ul id="detailRefsList"></ul>
-    </div>
-    <div class="reader-actions">
-      <button type="button" class="btn primary small" id="detailEditBtn">&#9998; Edit this note</button>
-      <button type="button" class="btn secondary small" id="detailCopyLinkBtn">⧉ Copy link</button>
-      <button type="button" class="btn secondary small" id="detailOpenTabBtn">&#8599; Open in new tab</button>
-      <button type="button" class="btn secondary small" id="detailCopyMdBtn">⧉ Copy as Markdown</button>
-      <button type="button" class="btn ghost small danger-btn" id="detailDeleteBtn">[-] Delete note</button>
-      <span class="form-status inline" id="detailStatus" aria-live="polite"></span>
-    </div>
-    <div id="detailHistory" class="detail-history" hidden>
-      <h4>History — older versions</h4>
-      <p class="hint">Edits never overwrite: every save creates a new version of the note. Older versions are kept here, read-only — click one to view it.</p>
-      <ul id="detailHistoryList"></ul>
-    </div>
-  </article>
-</section>
-
-<!-- ======================= NETWORK MAPS ======================= -->
-<section class="section maps-section" id="maps">
-  <h2><span class="prompt">&gt;_</span> NETWORK MAPS <span class="section-tag">// topology builder</span></h2>
-  <p class="section-subtitle">Draw your data-center topologies. Add switches, routers, firewalls and servers, drag them into place, and connect them with labelled links. Maps are saved as versioned notes in the Supabase vault (category "Network Maps") — same as your notes, so they live for years. Tap to add and connect on a phone; drag to move on desktop. Use <strong>+ New map</strong> to open a blank builder in a new browser tab.</p>
-
-  <div class="map-toolbar">
-    <input type="text" id="mapName" placeholder="Map name — e.g. DC-1 core topology" maxlength="200" aria-label="Map name" />
-    <button type="button" id="mapNewBtn" class="btn secondary small">+ New map</button>
-    <button type="button" id="mapSaveBtn" class="btn primary small">[+] Save map</button>
-    <button type="button" id="mapExportJsonBtn" class="btn ghost small">⬇ Export JSON</button>
-    <button type="button" id="mapExportPngBtn" class="btn ghost small">⬇ Export PNG</button>
-  </div>
-
-  <div class="map-tools">
-    <select id="mapDeviceType" aria-label="Device type">
-      <option value="Switch">Switch</option>
-      <option value="Router">Router</option>
-      <option value="Firewall">Firewall</option>
-      <option value="Server">Server</option>
-      <option value="Access Point">Access Point</option>
-      <option value="Cloud">Cloud</option>
-      <option value="Workstation">Workstation</option>
-      <option value="Storage">Storage</option>
-      <option value="Other">Other</option>
-    </select>
-    <button type="button" id="mapAddDeviceBtn" class="btn secondary small">+ Add device</button>
-    <span class="map-mode" role="group" aria-label="Map mode">
-      <button type="button" id="mapModeSelectBtn" class="btn small mode-active" aria-pressed="true">Select / Move</button>
-      <button type="button" id="mapModeConnectBtn" class="btn small" aria-pressed="false">Connect</button>
-    </span>
-    <label class="map-link-label">Link label <input type="text" id="mapLinkLabel" value="1G" maxlength="40" aria-label="Default link label" /></label>
-    <button type="button" id="mapDeleteSelectedBtn" class="btn ghost small danger-btn">Delete selected</button>
-  </div>
-  <p class="map-hint" id="mapHint">Tap a device to select it. Drag it to move it. Switch to Connect and tap two devices to link them.</p>
-
-  <div class="map-canvas-wrap">
-    <svg id="mapCanvas" viewBox="0 0 900 520" width="100%" height="520" role="application" aria-label="Network topology canvas">
-      <g id="mapLinksLayer"></g>
-      <g id="mapNodesLayer"></g>
-    </svg>
-  </div>
-
-  <div id="mapInspector" class="map-inspector" hidden></div>
-  <p class="form-status" id="mapStatus" aria-live="polite"></p>
-
-  <h3 class="subheading">Saved maps <span class="hint" id="mapsCount"></span></h3>
-  <div id="mapsList" class="maps-list"></div>
-  <p class="empty-state" id="mapsEmpty">No maps saved yet — build one above and hit Save map.</p>
-  <p class="hint">Click a map card to open it in a new tab — it loads into the builder in that tab, where you edit and save it.</p>
-</section>
-
-<!-- ======================= IMAGES ======================= -->
-<section class="section images-section" id="images">
-  <h2><span class="prompt">&gt;_</span> IMAGES <span class="section-tag">// lab gallery</span></h2>
-  <p class="section-subtitle">Your personal lab images — switch photos, rack shots, whiteboard diagrams. Upload from this device (downscaled in your browser: max 1200px on the longest side, JPEG 0.8, ~2 MB cap) or add one by URL. Images are saved as notes in the vault (category "Images") so they live for years, just like your notes. Click a thumbnail to view it large; each image can be opened in a new tab, copied as Markdown, or deleted. Use <strong>+ New image</strong> to open the upload page in a new browser tab.</p>
-
-  <div class="section-actions"><button type="button" id="imgNewBtn" class="btn secondary small">+ New image (new tab)</button></div>
-
-  <div class="editor-panel images-upload">
-    <p class="panel-title">// ADD IMAGE — upload from this device, or paste a URL</p>
-    <label for="imgTitle">Title</label>
-    <input type="text" id="imgTitle" placeholder="e.g. DC-1 rack A — Catalyst 9300 stack" maxlength="200" />
-    <label for="imgUrlUpload">Image URL</label>
-    <input type="url" id="imgUrlUpload" placeholder="https://example.com/lab-photo.png" />
-    <p class="hint">…or upload a file. It is downscaled in your browser (max 1200px on the longest side, JPEG quality 0.8) and stored inside the vault — no extra storage service. A single image must stay under ~2&nbsp;MB after downscaling.</p>
-    <input type="file" id="imgFileUpload" accept="image/*" />
-    <button type="button" id="imgUploadBtn" class="btn primary small">[+] Save image to vault</button>
-    <p class="form-status" id="imgGalleryStatus" aria-live="polite"></p>
-  </div>
-
-  <div id="imagesGrid" class="images-grid"></div>
-  <p class="empty-state" id="imagesEmpty">No images yet — upload your first lab photo above.</p>
-</section>
-
-<!-- ======================= TRASH ======================= -->
-<section class="section trash-section" id="trash">
-  <h2><span class="prompt">&gt;_</span> TRASH <span class="section-tag">// soft-deleted items</span></h2>
-  <p class="section-subtitle">Notes, maps and images you deleted. They are hidden from the vault, search, stats and the command palette — but they are NOT permanently gone yet. Restore one any time to bring it back exactly as it was.</p>
-  <p class="trash-note">[!] Honest note: the site's Supabase key can insert and read, but it cannot hard-delete rows — so "delete" hides the item by saving a tombstone version. The rows stay in the Supabase database. To permanently erase a deleted item, remove its rows in the Supabase dashboard Table Editor.</p>
-  <div id="trashList" class="trash-list"></div>
-  <p class="empty-state" id="trashEmpty">Trash is empty — nothing deleted yet.</p>
-</section>
-
-<!-- ======================= WRITE A POST ======================= -->
-<section class="section write-section" id="write">
-  <h2><span class="prompt">&gt;_</span> WRITE A POST <span class="section-tag">// long-form editor</span></h2>
-  <p class="section-subtitle">For longer write-ups — and for editing a note you opened in the detail view. Same vault, same Supabase — <strong>Publish</strong> inserts it into the <code>notes</code> table, <strong>Save Draft</strong> keeps it on this device only. For a fast concept, use NEW INTEL above instead. <strong>Editing never overwrites:</strong> saving an edited note creates a new version; the old version stays under History in the detail view.</p>
-  <form id="postForm" class="editor">
-    <label for="postTitle">Title</label>
-    <input type="text" id="postTitle" placeholder="e.g. Palo Alto Panorama: pushing a policy that actually sticks" maxlength="200" required />
-    <label for="postCategory">Category</label>
-    <select id="postCategory"></select>
-    <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
-    <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
-
-    <div class="editor-toolbar">
-      <button type="button" id="addSectionBtn" class="btn ghost small">+ Add section</button>
-      <button type="button" id="addImageBtn" class="btn ghost small">&#128444; Add image</button>
-      <button type="button" id="addLinkBtn" class="btn ghost small">&#128279; Add link</button>
-    </div>
-
-    <div id="imagePanel" class="editor-panel" hidden>
-      <p class="panel-title">// ADD IMAGE — paste a URL, or upload from this device</p>
-      <label for="imgUrlInput">Image URL</label>
-      <input type="url" id="imgUrlInput" placeholder="https://example.com/switch-diagram.png" />
-      <button type="button" id="insertImgUrlBtn" class="btn secondary small">Insert image from URL</button>
-      <p class="hint">…or upload a file. It is downscaled in your browser (max 1200px on the longest side, JPEG quality 0.8) and stored inside the note itself — no extra storage service. A single image must stay under ~2&nbsp;MB after downscaling.</p>
-      <input type="file" id="imgFileInput" accept="image/*" />
-      <p class="form-status" id="imgStatus" aria-live="polite"></p>
-      <button type="button" id="closeImgPanelBtn" class="btn ghost small">Close</button>
-    </div>
-
-    <div id="linkPanel" class="editor-panel" hidden>
-      <p class="panel-title">// ADD LINK — a reference URL for later</p>
-      <label for="linkLabelInput">Label</label>
-      <input type="text" id="linkLabelInput" placeholder="e.g. Cisco Catalyst 9300 datasheet" maxlength="200" />
-      <label for="linkUrlInput">URL (must start with http:// or https://)</label>
-      <input type="url" id="linkUrlInput" placeholder="https://…" />
-      <button type="button" id="insertLinkBtn" class="btn secondary small">Insert reference link</button>
-      <p class="form-status" id="linkStatus" aria-live="polite"></p>
-      <button type="button" id="closeLinkPanelBtn" class="btn ghost small">Close</button>
-    </div>
-
-    <div class="editor-actions">
-      <button type="button" id="saveDraftBtn" class="btn secondary">Save Draft</button>
-      <button type="submit" id="publishBtn" class="btn primary">Publish to Vault</button>
-      <button type="button" id="cancelEditBtn" class="btn ghost" hidden>Cancel edit</button>
-      <button type="button" id="clearEditorBtn" class="btn ghost">Clear</button>
-    </div>
-    <p class="form-status" id="postStatus" aria-live="polite"></p>
-  </form>
-
-  <h3 class="subheading">Drafts <span class="hint">(saved on this device only)</span></h3>
-  <ul id="draftsList" class="drafts-list"></ul>
-  <p class="empty-state" id="draftsEmpty">No drafts yet.</p>
-</section>
-
-<!-- ======================= TASKS & NEXT TASKS ======================= -->
-<section class="section" id="tasks">
-  <h2><span class="prompt">&gt;_</span> TASKS &amp; NEXT TASKS <span class="section-tag">// ops queue</span></h2>
-  <p class="section-subtitle">What still needs doing for the blog and the lab. Tasks are stored on this device only — there is no tasks table in Supabase yet. Use <strong>+ New task</strong> to open the task form in a new browser tab.</p>
-
-  <div class="section-actions"><button type="button" id="taskNewBtn" class="btn secondary small">+ New task (new tab)</button></div>
-
-  <div id="nextUp" class="next-up" hidden>
-    <p class="next-up-label">▸ Next up</p>
-    <h3 id="nextUpTitle"></h3>
-    <p id="nextUpMeta"></p>
-  </div>
-  <p class="empty-state success" id="tasksAllDone">No open tasks — all caught up.</p>
-
-  <form id="taskForm" class="task-form">
-    <input type="text" id="taskTitle" placeholder="New task — e.g. Write up the NAC / 802.1X lab notes" maxlength="200" required aria-label="Task title" />
-    <input type="text" id="taskNotes" placeholder="Notes (optional)" maxlength="500" aria-label="Task notes" />
-    <select id="taskCategory" aria-label="Task category"></select>
-    <select id="taskPriority" aria-label="Task priority">
-      <option value="Low">Low priority</option>
-      <option value="Medium" selected>Medium priority</option>
-      <option value="High">High priority</option>
-    </select>
-    <input type="date" id="taskDue" aria-label="Due date" />
-    <button type="submit" class="btn primary">Add Task</button>
-  </form>
-  <p class="form-status" id="taskStatus" aria-live="polite"></p>
-
-  <div class="task-filters">
-    <input type="search" id="taskSearch" placeholder="Search tasks..." aria-label="Search tasks" />
-    <select id="taskFilterCategory" aria-label="Filter tasks by category"></select>
-    <select id="taskFilterStatus" aria-label="Filter tasks by status">
-      <option value="all">All statuses</option>
-      <option value="todo">To do</option>
-      <option value="in_progress">In progress</option>
-      <option value="done">Done</option>
-    </select>
-  </div>
-
-  <div class="task-board">
-    <div class="task-column">
-      <h3>To do <span class="count" id="countTodo">0</span></h3>
-      <ul id="boardTodo" class="task-list"></ul>
-    </div>
-    <div class="task-column">
-      <h3>In progress <span class="count" id="countInProgress">0</span></h3>
-      <ul id="boardInProgress" class="task-list"></ul>
-    </div>
-    <div class="task-column">
-      <h3>Done <span class="count" id="countDone">0</span></h3>
-      <ul id="boardDone" class="task-list"></ul>
-    </div>
-  </div>
 </section>
 
 <!-- ======================= CYBER LAB ======================= -->
@@ -431,15 +192,6 @@ try {
   <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
   <p class="footer-note">Private site — protected by Cloudflare Access. Notes and maps are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
 </footer>
-
-<!-- ======================= IMAGE LIGHTBOX ======================= -->
-<div class="lightbox-overlay" id="imgLightbox" hidden>
-  <figure class="lightbox-figure">
-    <img id="lightboxImg" src="" alt="" />
-    <figcaption id="lightboxCaption"></figcaption>
-    <button type="button" class="btn secondary small" id="lightboxClose">✕ Close</button>
-  </figure>
-</div>
 
 <!-- ======================= COMMAND PALETTE ======================= -->
 <div class="palette-overlay" id="paletteOverlay" hidden>
@@ -521,10 +273,6 @@ try {
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<!-- Split JS: qr.js (QR encoder), maps.js (Network Maps), tasks.js (Tasks board)
-     load before script.js, which calls their plain-global functions.
-     Split because the single script.js (120 KB) exceeded the Cloudflare Pages
-     assets-upload size limit (HTTP 500, error code 1101). -->
 <script src="qr.js"></script>
 <script src="maps.js"></script>
 <script src="tasks.js"></script>

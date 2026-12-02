@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Networking — Vinay Vault</title>
+<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, network maps, stored in Supabase." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script>
+/* Apply the saved theme before first paint — no dark/light flash on load.
+   Choice lives in localStorage under "vv_theme"; default is dark. */
+try { var _vvTheme = localStorage.getItem("vv_theme"); if (_vvTheme === "light" || _vvTheme === "dark") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay dark */ }
+</script>
+<script>
+/* Skip the lock overlay's first paint when a valid 1-hour session exists
+   or the device was remembered — the real check still runs in script.js on
+   load (initLock), so this only avoids a flash, never a bypass. */
+try {
+  var _vvSkipLock = false;
+  try { var _vvSes = JSON.parse(localStorage.getItem("vv_session_v1") || "null"); _vvSkipLock = !!(_vvSes && _vvSes.exp && Date.now() < _vvSes.exp); } catch (e3) {}
+  if (!_vvSkipLock) {
+    try { var _vvRem = JSON.parse(localStorage.getItem("vv_remember_v1") || "null"); _vvSkipLock = !!(_vvRem && _vvRem.exp && Date.now() < _vvRem.exp); } catch (e2) {}
+  }
+  if (_vvSkipLock) document.documentElement.setAttribute("data-lock", "skip");
+} catch (e) { /* private mode — show the lock */ }
+</script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body data-page="category" data-category="Networking">
+<!-- CRT scanlines + vignette overlay -->
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="navbar">
+  <div class="logo"><span class="logo-glyph">[&gt;_]</span> VINAY<span class="logo-accent">_VAULT</span><span class="cursor" aria-hidden="true">&#9608;</span></div>
+  <nav class="nav-links" aria-label="Main navigation">
+    <a href="index.html" target="_blank" rel="noopener">~/home</a>
+    <a href="notes.html" target="_blank" rel="noopener">~/notes</a>
+    <a href="maps.html" target="_blank" rel="noopener">~/network-maps</a>
+    <a href="images.html" target="_blank" rel="noopener">~/images</a>
+    <a href="tasks.html" target="_blank" rel="noopener">~/tasks</a>
+    <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
+    <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
+  </nav>
+  <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
+  <button type="button" class="btn ghost small theme-toggle-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Switch to light theme">☀ LIGHT</button>
+  <button type="button" class="btn ghost small lock-now-btn" id="lockNowBtn" title="Lock the vault now">🔒 LOCK</button>
+</header>
+
+<p class="back-home"><a href="index.html" target="_blank" rel="noopener">&larr; Home — VINAY_VAULT</a></p>
+
+<!-- ======================= KNOWLEDGE BASE / POSTS ======================= -->
+<section class="section" id="blog">
+  <h2><span class="prompt">&gt;_</span> NETWORKING <span class="section-tag">// notes</span></h2>
+  <p class="section-subtitle">Every note in <strong>Networking</strong> — segregated by topic, searchable, and each one its own page. Click a card to open the note in a <strong>new browser tab</strong> — read it, edit it, add sections, images and reference links, all in that tab. Each card also has "Delete" to move it to Trash. Each note has its own link (<code>notes.html#note-&lt;id&gt;</code>) you can bookmark or open in a separate browser tab.</p>
+
+  <div class="section-actions"><button type="button" id="noteNewBtn" class="btn secondary small">+ New note in Networking</button></div>
+
+  <div class="search-row">
+    <input type="search" id="postSearch" placeholder="grep the vault — search by title or content..." aria-label="Search posts" />
+  </div>
+
+  
+
+  
+
+  <div class="vault-toolbar">
+    <span class="vault-count" id="vaultCount"></span>
+    <span class="vault-toolbar-actions">
+      <button type="button" class="btn ghost small" id="exportJsonBtn" title="Download all notes as JSON">⬇ EXPORT .JSON</button>
+      <button type="button" class="btn ghost small" id="exportMdBtn" title="Download all notes as Markdown">⬇ EXPORT .MD</button>
+    </span>
+  </div>
+
+  <div id="postsGrid" class="posts-grid"></div>
+  <p class="empty-state" id="postsEmpty" hidden>[!] No notes in this category yet. Capture the first one above.</p>
+  <p class="empty-state error" id="postsError" hidden>[!] Could not load notes from Supabase. Check your connection and refresh — drafts saved on this device are still available below.</p>
+
+  <!-- Note detail view: one note, opened in its own view, deep-linkable via #note-<id> -->
+  <article id="detailView" class="reader detail-view" hidden>
+    <button class="btn secondary small" id="detailBack">&larr; Back to all notes</button>
+    <p class="reader-meta"><span id="detailCategory"></span> &bull; <span id="detailDate"></span> &bull; <span id="detailTime"></span> <span id="detailVersion" class="version-badge"></span></p>
+    <h3 id="detailTitle"></h3>
+    <p id="detailOldBanner" class="old-version-banner" hidden>Viewing an older version of this note (read-only). <button type="button" class="link-btn" id="viewLatestBtn">View latest version &rarr;</button></p>
+    <div id="detailBody" class="reader-body detail-body"></div>
+    <div id="detailRefs" class="detail-refs" hidden>
+      <h4>References</h4>
+      <ul id="detailRefsList"></ul>
+    </div>
+    <div class="reader-actions">
+      <button type="button" class="btn primary small" id="detailEditBtn">&#9998; Edit this note</button>
+      <button type="button" class="btn secondary small" id="detailCopyLinkBtn">⧉ Copy link</button>
+      <button type="button" class="btn secondary small" id="detailOpenTabBtn">&#8599; Open in new tab</button>
+      <button type="button" class="btn secondary small" id="detailCopyMdBtn">⧉ Copy as Markdown</button>
+      <button type="button" class="btn ghost small danger-btn" id="detailDeleteBtn">[-] Delete note</button>
+      <span class="form-status inline" id="detailStatus" aria-live="polite"></span>
+    </div>
+    <div id="detailHistory" class="detail-history" hidden>
+      <h4>History — older versions</h4>
+      <p class="hint">Edits never overwrite: every save creates a new version of the note. Older versions are kept here, read-only — click one to view it.</p>
+      <ul id="detailHistoryList"></ul>
+    </div>
+  </article>
+</section>
+
+<!-- ======================= WRITE A POST ======================= -->
+<section class="section write-section" id="write">
+  <h2><span class="prompt">&gt;_</span> WRITE A POST <span class="section-tag">// long-form editor</span></h2>
+  <p class="section-subtitle">For longer write-ups — and for editing a note you opened in the detail view. Same vault, same Supabase — <strong>Publish</strong> inserts it into the <code>notes</code> table, <strong>Save Draft</strong> keeps it on this device only. For a fast concept, use NEW INTEL above instead. <strong>Editing never overwrites:</strong> saving an edited note creates a new version; the old version stays under History in the detail view.</p>
+  <form id="postForm" class="editor">
+    <label for="postTitle">Title</label>
+    <input type="text" id="postTitle" placeholder="e.g. Palo Alto Panorama: pushing a policy that actually sticks" maxlength="200" required />
+    <label for="postCategory">Category</label>
+    <select id="postCategory"></select>
+    <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
+    <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
+
+    <div class="editor-toolbar">
+      <button type="button" id="addSectionBtn" class="btn ghost small">+ Add section</button>
+      <button type="button" id="addImageBtn" class="btn ghost small">&#128444; Add image</button>
+      <button type="button" id="addLinkBtn" class="btn ghost small">&#128279; Add link</button>
+    </div>
+
+    <div id="imagePanel" class="editor-panel" hidden>
+      <p class="panel-title">// ADD IMAGE — paste a URL, or upload from this device</p>
+      <label for="imgUrlInput">Image URL</label>
+      <input type="url" id="imgUrlInput" placeholder="https://example.com/switch-diagram.png" />
+      <button type="button" id="insertImgUrlBtn" class="btn secondary small">Insert image from URL</button>
+      <p class="hint">…or upload a file. It is downscaled in your browser (max 1200px on the longest side, JPEG quality 0.8) and stored inside the note itself — no extra storage service. A single image must stay under ~2&nbsp;MB after downscaling.</p>
+      <input type="file" id="imgFileInput" accept="image/*" />
+      <p class="form-status" id="imgStatus" aria-live="polite"></p>
+      <button type="button" id="closeImgPanelBtn" class="btn ghost small">Close</button>
+    </div>
+
+    <div id="linkPanel" class="editor-panel" hidden>
+      <p class="panel-title">// ADD LINK — a reference URL for later</p>
+      <label for="linkLabelInput">Label</label>
+      <input type="text" id="linkLabelInput" placeholder="e.g. Cisco Catalyst 9300 datasheet" maxlength="200" />
+      <label for="linkUrlInput">URL (must start with http:// or https://)</label>
+      <input type="url" id="linkUrlInput" placeholder="https://…" />
+      <button type="button" id="insertLinkBtn" class="btn secondary small">Insert reference link</button>
+      <p class="form-status" id="linkStatus" aria-live="polite"></p>
+      <button type="button" id="closeLinkPanelBtn" class="btn ghost small">Close</button>
+    </div>
+
+    <div class="editor-actions">
+      <button type="button" id="saveDraftBtn" class="btn secondary">Save Draft</button>
+      <button type="submit" id="publishBtn" class="btn primary">Publish to Vault</button>
+      <button type="button" id="cancelEditBtn" class="btn ghost" hidden>Cancel edit</button>
+      <button type="button" id="clearEditorBtn" class="btn ghost">Clear</button>
+    </div>
+    <p class="form-status" id="postStatus" aria-live="polite"></p>
+  </form>
+
+  <h3 class="subheading">Drafts <span class="hint">(saved on this device only)</span></h3>
+  <ul id="draftsList" class="drafts-list"></ul>
+  <p class="empty-state" id="draftsEmpty">No drafts yet.</p>
+</section>
+
+<footer>
+  <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
+  <p class="footer-note">Private site — protected by Cloudflare Access. Notes and maps are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
+</footer>
+
+<!-- ======================= IMAGE LIGHTBOX ======================= -->
+<div class="lightbox-overlay" id="imgLightbox" hidden>
+  <figure class="lightbox-figure">
+    <img id="lightboxImg" src="" alt="" />
+    <figcaption id="lightboxCaption"></figcaption>
+    <button type="button" class="btn secondary small" id="lightboxClose">✕ Close</button>
+  </figure>
+</div>
+
+<!-- ======================= COMMAND PALETTE ======================= -->
+<div class="palette-overlay" id="paletteOverlay" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette-input-row"><span class="prompt">&gt;_</span><input type="text" id="paletteInput" placeholder="type a command or search the vault..." autocomplete="off" aria-label="Command palette input" /><button type="button" class="palette-close" id="paletteClose" aria-label="Close command palette">✕</button></div>
+    <ul class="palette-list" id="paletteList"></ul>
+    <p class="palette-hint">↑↓ navigate &nbsp;·&nbsp; Enter run &nbsp;·&nbsp; Esc close &nbsp;·&nbsp; commands: go, new, export, copy</p>
+  </div>
+</div>
+
+<!-- Vault lock — User ID + password, then Microsoft Authenticator 6-digit code.
+     Visible by default so the vault never flashes before script.js runs;
+     hidden by script.js once unlocked, or by the head script when this tab
+     already has a session / the device was remembered. -->
+<div class="lock-overlay" id="lockOverlay" role="dialog" aria-modal="true" aria-label="Vault lock">
+  <div class="lock-box">
+    <p class="lock-glyph" aria-hidden="true">[&gt;_]</p>
+    <h2 class="lock-title">VINAY_VAULT — LOCKED</h2>
+    <p class="lock-sub">This vault is locked. Your User ID and password, then the 6-digit code from Microsoft Authenticator, open it on any of your browsers.</p>
+
+    <!-- FIRST-RUN SETUP -->
+    <div id="lockSetup" hidden>
+      <p class="panel-title">// FIRST-TIME SETUP — CREATE YOUR LOCK</p>
+      <p class="hint">This browser hasn't been set up yet — this is first-time setup, not sign-in. Pick a User ID and password, then scan the QR code with Microsoft Authenticator. Once it's set up, the same login works on your other browsers too — only the encrypted lock is saved, never your password or authenticator secret.</p>
+      <label for="setupUserId">USER ID</label>
+      <input type="text" id="setupUserId" autocomplete="username" placeholder="e.g. vinay" maxlength="64" />
+      <label for="setupPassword">PASSWORD <span class="hint">// at least 8 characters</span></label>
+      <input type="password" id="setupPassword" autocomplete="new-password" placeholder="Choose a password" />
+      <label for="setupPassword2">CONFIRM PASSWORD</label>
+      <input type="password" id="setupPassword2" autocomplete="new-password" placeholder="Type it again" />
+      <div class="editor-actions"><button type="button" id="setupNextBtn" class="btn primary big">Create lock &amp; show QR code &rarr;</button></div>
+
+      <div id="lockEnrol" hidden>
+        <p class="panel-title">// SCAN WITH MICROSOFT AUTHENTICATOR</p>
+        <p class="hint">In the app: add an account &rarr; Other account &rarr; scan this code.</p>
+        <div class="lock-qr"><canvas id="lockQrCanvas" aria-label="QR code to add this vault to Microsoft Authenticator"></canvas></div>
+        <p class="hint">Or enter this secret manually in the app:</p>
+        <p class="lock-secret"><code id="lockSecretText"></code> <button type="button" class="btn ghost small" id="lockCopySecretBtn">Copy</button></p>
+        <label for="setupCode">6-DIGIT CODE FROM THE APP</label>
+        <input type="text" id="setupCode" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6" />
+        <div class="editor-actions"><button type="button" id="setupFinishBtn" class="btn primary big">Verify code &amp; lock the vault</button></div>
+      </div>
+      <p class="form-status" id="setupStatus" aria-live="polite"></p>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="lockLogin" hidden>
+      <div id="lockStepCreds">
+        <label for="lockUserId">USER ID</label>
+        <input type="text" id="lockUserId" autocomplete="username" placeholder="Your User ID" maxlength="64" />
+        <label for="lockPassword">PASSWORD</label>
+        <input type="password" id="lockPassword" autocomplete="current-password" placeholder="Your password" />
+        <div class="editor-actions"><button type="button" id="lockNextBtn" class="btn primary big">Next &rarr;</button></div>
+      </div>
+      <div id="lockStepCode" hidden>
+        <p class="panel-title">// MICROSOFT AUTHENTICATOR — 6-DIGIT CODE</p>
+        <div class="lock-code-row" id="lockCodeRow">
+          <input type="text" class="lock-digit" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Code digit 1" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 2" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 3" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 4" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 5" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 6" />
+        </div>
+        <label class="lock-remember"><input type="checkbox" id="lockRemember" /> Remember this device for 30 days</label>
+        <div class="editor-actions"><button type="button" id="lockVerifyBtn" class="btn primary big">Unlock vault</button></div>
+        <p><button type="button" class="link-btn" id="lockBackBtn">&larr; Back to User ID / password</button></p>
+      </div>
+      <p class="form-status" id="lockStatus" aria-live="polite"></p>
+      <p class="lock-reset-line"><button type="button" class="link-btn danger" id="lockResetLink">Forgot / reset lock</button></p>
+      <div id="lockReset" hidden>
+        <p class="hint">Resetting wipes the lock everywhere — this browser and your other browsers. You will have to set it up again and re-scan the QR code in Microsoft Authenticator. Type <strong>RESET</strong> to confirm.</p>
+        <label for="lockResetConfirm">TYPE RESET TO CONFIRM</label>
+        <input type="text" id="lockResetConfirm" placeholder="RESET" maxlength="10" />
+        <div class="editor-actions"><button type="button" id="lockResetBtn" class="btn ghost small danger-btn">Wipe lock &amp; start setup again</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="qr.js"></script>
+<script src="maps.js"></script>
+<script src="tasks.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

@@ -50,6 +50,7 @@ function parseMapRow(row) {
 }
 function setMapStatus(msg, isError) {
   const el = $("mapStatus");
+  if (!el) return; // only the Maps page has a status line
   el.textContent = msg;
   el.classList.toggle("error", !!isError);
 }
@@ -58,6 +59,7 @@ function mapNodeById(id) { return currentMap.nodes.find(n => n.id === id); }
 function renderMap() {
   const linksLayer = $("mapLinksLayer");
   const nodesLayer = $("mapNodesLayer");
+  if (!linksLayer || !nodesLayer) return; // only the Maps page has a canvas
   // Links first (under the nodes).
   linksLayer.innerHTML = currentMap.links.map(l => {
     const a = mapNodeById(l.from), b = mapNodeById(l.to);
@@ -83,6 +85,7 @@ function renderMap() {
 }
 function renderMapInspector() {
   const box = $("mapInspector");
+  if (!box) return; // only the Maps page has an inspector
   if (!mapSelected) {
     box.hidden = true;
     box.innerHTML = "";
@@ -114,6 +117,7 @@ function renderMapInspector() {
 /* Re-render only node labels while typing a device name (keeps focus in the input). */
 function renderMapNodesOnly() {
   const nodesLayer = $("mapNodesLayer");
+  if (!nodesLayer) return;
   currentMap.nodes.forEach(n => {
     const g = nodesLayer.querySelector('[data-node-id="' + CSS.escape(n.id) + '"]');
     if (!g) return;
@@ -200,6 +204,7 @@ function mapSvgPoint(e) {
 }
 function initMapCanvas() {
   const svg = $("mapCanvas");
+  if (!svg) return; // only the Maps page has a canvas
   svg.addEventListener("pointerdown", e => {
     const nodeEl = e.target && e.target.closest ? e.target.closest("[data-node-id]") : null;
     const linkEl = !nodeEl && e.target && e.target.closest ? e.target.closest("[data-link-id]") : null;
@@ -244,7 +249,8 @@ function newMap() {
   editingMapRowId = null;
   mapSelected = null;
   mapPendingFrom = null;
-  $("mapName").value = "";
+  const mn = $("mapName");
+  if (mn) mn.value = "";
   setMapStatus("");
   renderMap();
   logActivity("[>] new blank map started");
@@ -252,6 +258,7 @@ function newMap() {
 function openMap(row) {
   const parsed = parseMapRow(row);
   if (!parsed) { setMapStatus("[!] That map row could not be read.", true); return; }
+  if (!$("mapName")) { location.replace(mapUrl(row.id)); return; } // no builder on this page — the map lives on its own page
   currentMap = { name: parsed.name, nodes: parsed.nodes, links: parsed.links };
   editingMapRowId = Number(row.id);
   mapSelected = null;
@@ -286,19 +293,23 @@ async function saveMap() {
     location.hash = "map-" + Number(data[0].id);
   }
 }
-/* A map's own link: #map-<id> opens it in the builder, in any tab. */
+/* A map's own link: maps.html#map-<id> opens it in the builder, in any tab. */
 function mapUrl(id) {
-  return location.origin + location.pathname + "#map-" + id;
+  return pageUrl("maps.html", "#map-" + id); // pageUrl lives in script.js, loaded after this file — only called at runtime
 }
 function openMapInNewTab(id) {
   if (!id) return;
   window.open(mapUrl(id), "_blank");
 }
 function renderMapsList() {
+  const list = $("mapsList");
+  if (!list) return; // only the Maps page has a saved-maps list
   const maps = latestMaps();
-  $("mapsCount").textContent = maps.length ? "(" + maps.length + " saved)" : "";
-  $("mapsEmpty").hidden = maps.length !== 0;
-  $("mapsList").innerHTML = maps.map(row => {
+  const count = $("mapsCount");
+  if (count) count.textContent = maps.length ? "(" + maps.length + " saved)" : "";
+  const empty = $("mapsEmpty");
+  if (empty) empty.hidden = maps.length !== 0;
+  list.innerHTML = maps.map(row => {
     const parsed = parseMapRow(row);
     const nodes = parsed ? parsed.nodes.length : 0;
     const links = parsed ? parsed.links.length : 0;
@@ -315,7 +326,7 @@ function renderMapsList() {
   }).join("");
   /* Every way to open a map opens it in a NEW browser tab as its own page,
      where it loads into the builder in that tab. Buttons stop propagation. */
-  $("mapsList").querySelectorAll(".map-card").forEach(card => {
+  list.querySelectorAll(".map-card").forEach(card => {
     const openNew = () => openMapInNewTab(Number(card.dataset.id));
     card.addEventListener("click", openNew);
     card.addEventListener("keydown", e => {
@@ -323,11 +334,11 @@ function renderMapsList() {
       if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openNew(); }
     });
   });
-  $("mapsList").querySelectorAll("[data-map-tab]").forEach(b => b.addEventListener("click", e => {
+  list.querySelectorAll("[data-map-tab]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     openMapInNewTab(Number(b.dataset.mapTab));
   }));
-  $("mapsList").querySelectorAll("[data-export-map]").forEach(b => b.addEventListener("click", e => {
+  list.querySelectorAll("[data-export-map]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.exportMap));
     if (!row) return;
@@ -335,7 +346,7 @@ function renderMapsList() {
       JSON.stringify(parseMapRow(row) || {}, null, 2), "application/json");
     logActivity("[+] exported map as JSON: " + (row.title || "Untitled map"));
   }));
-  $("mapsList").querySelectorAll("[data-del-map]").forEach(b => b.addEventListener("click", e => {
+  list.querySelectorAll("[data-del-map]").forEach(b => b.addEventListener("click", e => {
     e.stopPropagation();
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.delMap));
     if (row) softDeleteRow(row);
@@ -351,6 +362,7 @@ function exportCurrentMapJSON() {
 async function exportCurrentMapPNG() {
   try {
     const svg = $("mapCanvas");
+    if (!svg) return;
     const clone = svg.cloneNode(true);
     clone.setAttribute("xmlns", "http://www.w3.org/2000/svg");
     clone.setAttribute("width", "1800");

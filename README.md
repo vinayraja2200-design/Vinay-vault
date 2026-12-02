@@ -23,6 +23,61 @@ stuck open covering the whole site (bug found 2026-11-30, fixed the same
 day). Every overlay on the site (palette, lightbox, detail view, panels)
 relies on this rule.
 
+## Multi-page site — every section is its own real page
+
+The vault is a REAL multi-page site, not one page with filters. Clicking
+a tab, tile, note, map, image or task opens a different `.html` document
+in a new browser tab — each page is a focused, dedicated page for that
+thing only, with its own header, back-to-home link, search/filter, list
+and create button:
+
+- `index.html` — home: NEW INTEL quick capture, vault stats, activity
+  log, category tabs + tiles (links to the pages below), Cyber Lab,
+  Portfolio, Quick Private Note.
+- `notes.html` — All notes, with the editor + drafts.
+- One page per category (12): `networking.html`, `cybersecurity.html`,
+  `soc-investigations.html`, `siem-use-cases.html`,
+  `firewall-configurations.html`, `threat-hunting.html`,
+  `cloud-security.html`, `automation-scripts.html`, `palo-alto.html`,
+  `nac-zero-trust.html`, `sd-wan.html`, `general.html`. Each shows only
+  its own notes and has a "+ New note in \<Category\>" button.
+- `maps.html` — Network Maps: saved maps + the SVG topology builder.
+- `images.html` — Images gallery: lab images + upload.
+- `tasks.html` — Tasks board (To do / In progress / Done).
+- `trash.html` — Trash: deleted items + Restore.
+
+All pages share `style.css` and the four JS files, and every page carries
+the MFA lock overlay — a locked page shows the login/setup screen, never
+the content. `script.js` reads the page from `data-page` /
+`data-category` on `<body>` and renders ONLY that page's UI; every
+renderer and binding no-ops when its elements are absent, so one shared
+script runs everywhere.
+
+**Pages are generated, not hand-written.** `index.source.html` is the
+template (a copy of the old single-page `index.html`) and
+`gen-pages.mjs` slices its sections out and assembles all 18 pages —
+edit the template and run `node gen-pages.mjs` to regenerate; never
+hand-edit a generated page's shared sections. `gen-pages.mjs`,
+`index.source.html` and `harness.mjs` live only in the working copy:
+they are NOT pushed to GitHub and NOT uploaded to Cloudflare Pages.
+
+**URLs:** a note's own link is `notes.html#note-<id>`, a map's is
+`maps.html#map-<id>`, a new note is `notes.html#new`, a new map is
+`maps.html#map-new`, a new image is `images.html#image-new`, a new task
+is `tasks.html#task-new`. A deep link opened on the wrong page redirects
+to the page that owns it. Legacy `#cat-<slug>` links (the old same-page
+filter, removed 2026-12-02) redirect to the real category page.
+
+**Verification:** `harness.mjs` (`node harness.mjs`) checks the whole
+rebuild — every page exists with the lock + scripts, each category page
+declares its own category, home tabs/tiles are real links, no page
+renders the full home shell, `node --check` on every JS file — and then
+boots every page in a Node vm with a stub DOM and a valid lock session
+to prove startApp runs, the tabs are links, the legacy `#cat-` redirect
+lands on the real page, and the `#note-` / `#map-` / `#new` / `#map-new` /
+`#image-new` / `#task-new` routes work, plus one locked-path run proving
+the lock overlay still gates a page with no session.
+
 ## Theme — dark hacker / light professional
 
 A **☀ LIGHT / ☾ DARK** toggle button sits in the header, next to the
@@ -168,16 +223,16 @@ by **Network Maps → Save map** (see below).
 **Opening any note, map or image opens it in a new browser tab as its own
 page** — note cards, map cards, image thumbnails, command-palette results
 and History versions all call `window.open()` with the item's own URL
-(`#note-<id>` / `#map-<id>`), so the item loads fresh in that tab from the
+(`notes.html#note-<id>` / `maps.html#map-<id>`), so the item loads fresh in that tab from the
 hash, and viewing/editing happens in that tab. There is no "Open here"
 and no "Open / Edit" any more — nothing opens inline on the main page.
 Each card keeps its **"Delete"** button to move the item to Trash (see
 below). The gallery lightbox is only for zooming a picture inside a note
 already open in its tab.
 
-**New note (`#new`):** creating a note also opens its own page — the
+**New note (`notes.html#new`):** creating a note also opens its own page — the
 `~/write` nav link, the palette's "New Draft" command and a task's "Turn
-into post draft" all open a blank editor in a **new tab** (`#new`), which
+into post draft" all open a blank editor in a **new tab** (`notes.html#new`), which
 hides every other section and shows only the Write editor (same editor:
 title, category, body, sections, images, reference links). Nothing is
 saved until you hit Publish — no empty row is created first — and after
@@ -189,12 +244,12 @@ for fast capture.
 
 **Creating anything opens its own page, too:** the same pattern covers
 every creation flow, so nothing is created inline on the main page any
-more — **`#map-new`** (blank Network Maps builder, opened by the
+more — **`maps.html#map-new`** (blank Network Maps builder, opened by the
 **+ New map** button and the palette's "New Network Map" command;
-saving switches the tab to the saved map's `#map-<id>` page),
-**`#image-new`** (lab-photo upload, opened by the **+ New image** button
+saving switches the tab to the saved map's `maps.html#map-<id>` page),
+**`images.html#image-new`** (lab-photo upload, opened by the **+ New image** button
 and the palette's "New Image" command; saving switches the tab to the
-saved image's detail page) and **`#task-new`** (task form, opened by the
+saved image's detail page) and **`tasks.html#task-new`** (task form, opened by the
 **+ New task** button and the palette's "New Task" command). Each tab
 hides every other section and shows only that creation page. Reference
 links inside notes (Markdown links and the References list) always open
@@ -206,11 +261,11 @@ version badge, the fully rendered body (collapsible sections, images,
 links), a References list, action buttons, and a History of older
 versions.
 
-**Deep links:** opening a note sets the URL hash to `#note-<id>` (e.g.
-`https://vinaybandaru.com/#note-5`). The site reads that hash on load and
+**Deep links:** opening a note sets the URL to `notes.html#note-<id>` (e.g.
+`https://vinaybandaru.com/notes.html#note-5`). The site reads that hash on load and
 opens the note straight away — so a note can be opened in a real separate
 browser tab, bookmarked, and linked to. The detail view has **Copy link**
-(copies the `#note-<id>` URL) and **Open in new tab** buttons, and the
+(copies the `notes.html#note-<id>` URL) and **Open in new tab** buttons, and the
 **Back** button (and the browser Back button) returns to the note list.
 Works for the existing notes (ids 2, 3, 5) as well as new ones. Maps have
 the same treatment with `#map-<id>` links.
@@ -382,17 +437,19 @@ stat on the dashboard ("network maps").
 
 - **Dashboard** — hero with typing title + matrix rain, live-status terminal
   card, vault stats (total notes, network maps, images, open tasks, drafts,
-  categories used), per-category breakdown pills (click one to filter the
-  Knowledge Base), and a terminal **activity log** line showing the last
+  categories used), per-category breakdown pills (click one to open that
+  category's own page in a new tab), and a terminal **activity log** line showing the last
   action with a timestamp.
-- **Knowledge Base** — notes stored in Supabase (table `notes`). Tabs
-  segregate notes by category: Networking, Cybersecurity, SOC Investigations,
-  SIEM Use Cases, Firewall Configurations, Threat Hunting, Cloud Security,
-  Automation Scripts, Palo Alto, NAC & Zero Trust, SD-WAN, General — plus an
-  All tab, a 12-tile category grid, and search. Cards show a `vN` marker
+- **Knowledge Base** — notes stored in Supabase (table `notes`). Every
+  category has its own page (see "Multi-page site" above): Networking,
+  Cybersecurity, SOC Investigations, SIEM Use Cases, Firewall
+  Configurations, Threat Hunting, Cloud Security, Automation Scripts,
+  Palo Alto, NAC & Zero Trust, SD-WAN, General — plus an All-notes page,
+  and on the home page a tab row + 12-tile category grid linking to those
+  pages, and search on each notes page. Cards show a `vN` marker
   when a note has more than one version. Maps are never listed here.
 - **Command palette** — press `Ctrl+K` / `Cmd+K` anywhere (or the ⌘K button)
-  to jump to any section (including Network Maps, Images and Trash), start
+  to open any page (including Network Maps, Images and Trash), start
   a new capture / task / draft / map / image, export the vault, or search
   notes, maps and images by title. ↑↓ + Enter, Esc closes.
 - **Export** — download all notes as JSON or Markdown from the Knowledge
@@ -430,7 +487,7 @@ in Pages → Custom domains, and keep Cloudflare Access in front of it so the
 site stays private to Vinay only.
 
 **JavaScript is split into four files** (all plain classic scripts, loaded
-in this order from `index.html`): `qr.js` — the QR-code encoder;
+in this order from every page): `qr.js` — the QR-code encoder;
 `maps.js` — the Network Maps topology builder; `tasks.js` — the Tasks
 board; `script.js` — everything else (vault, notes, lock/MFA, theme).
 They share plain globals, so each file calls the others' functions
@@ -438,9 +495,13 @@ unchanged. The split is deliberate, not cosmetic: the single `script.js`
 grew to 120 KB and the Cloudflare Pages assets-upload endpoint refused it
 (HTTP 500, "error code: 1101", in both JSON and multipart upload forms,
 while 27–35 KB files uploaded fine). After the split every JS file is
-well under 100 KB (`script.js` ~83 KB, `maps.js` ~20 KB, `qr.js` ~13 KB,
-`tasks.js` ~7 KB). If you add a big feature, keep each file under 100 KB
-— split it into its own file the same way rather than growing `script.js`.
+well under 100 KB except `script.js` itself (~105 KB as of the multi-page
+rebuild — it is uploaded gzipped, which keeps the upload small; see
+AGENTS.md for the deploy flow). If you add a big feature, keep each file
+under 100 KB — split it into its own file the same way rather than
+growing `script.js`. The deploy uploads every `.html` page (18 files) plus
+`style.css` and the four JS files; `gen-pages.mjs`, `index.source.html`
+and `harness.mjs` are build/test tools and are never deployed.
 
 ## Local preview
 
@@ -448,7 +509,8 @@ well under 100 KB (`script.js` ~83 KB, `maps.js` ~20 KB, `qr.js` ~13 KB,
 cd vinay-vault
 python3 -m http.server 8000
 # open http://localhost:8000
-# deep link test: http://localhost:8000/#note-5
+# deep link test: http://localhost:8000/notes.html#note-5
+# category page test: http://localhost:8000/networking.html
 ```
 
 ## Notes / limitations
@@ -476,20 +538,19 @@ python3 -m http.server 8000
 - Tasks and drafts never leave the browser they were created in.
 - The Supabase URL and publishable key are the ones already in the original
   repo's `script.js` — reused unchanged.
-- **Not browser-tested:** this build was verified with `node --check`,
-  an HTML tag-balance check, and local-server curl checks only. The detail
-  view hash routing, collapsible sections, lightbox, and map drag/connect
-  interactions were checked statically, not in a real browser — and neither
-  were the new-tab opening, the tombstone delete/restore flow, the Images
-  gallery upload, or the light theme (checked statically: every colour
-  comes from CSS variables, and the light overrides were reviewed by
-  inspection). Verify them by hand after deploying: open a note in a new
-  tab, delete and restore something, upload an image, and flip the theme
-  toggle and look at every section. The lock/MFA flow (setup, login,
-  wrong-code lockout, remember-me, reset) was likewise verified in node
-  (TOTP vectors, PBKDF2/AES-GCM round-trip and wrong-password rejection,
-  QR decoding with two independent decoders) and statically, not in a
-  real browser — hand-test it after deploying: do the first-run setup
-  with Microsoft Authenticator, log out with the 🔒 LOCK button, log back
-  in, try a wrong code five times to see the 30-second lockout, and check
-  the remembered-device skip in a fresh tab.
+- **Verification before shipping:** run `node harness.mjs` — it checks the
+  pages statically and boots every page in a Node vm with a stub DOM
+  (394 checks as of the multi-page rebuild, including the lock gating a
+  page with no session and every deep-link route). That is not a real
+  browser: hand-test after deploying — open the home page, click a
+  category tab and confirm a DIFFERENT page loads (different URL path,
+  focused layout), open a note in a new tab, delete and restore
+  something, upload an image, and flip the theme toggle and look at
+  every section. The lock/MFA flow (setup, login, wrong-code lockout,
+  remember-me, reset) was likewise verified in node (TOTP vectors,
+  PBKDF2/AES-GCM round-trip and wrong-password rejection, QR decoding
+  with two independent decoders) and statically, not in a real browser —
+  hand-test it after deploying: do the first-run setup with Microsoft
+  Authenticator, log out with the 🔒 LOCK button, log back in, try a
+  wrong code five times to see the 30-second lockout, and check the
+  remembered-device skip in a fresh tab.

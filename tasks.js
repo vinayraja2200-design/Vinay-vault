@@ -31,9 +31,12 @@ function nextUpTask() {
 }
 
 function renderTasks() {
-  const q = ($("taskSearch").value || "").toLowerCase();
-  const cat = $("taskFilterCategory").value;
-  const st = $("taskFilterStatus").value;
+  renderNextUp();
+  const board = $("boardTodo");
+  if (!board) return; // the home page has no board — only the "next up" line
+  const q = (($("taskSearch") || {}).value || "").toLowerCase();
+  const cat = (($("taskFilterCategory") || {}).value || "all");
+  const st = (($("taskFilterStatus") || {}).value || "all");
   const match = t => {
     if (cat !== "all" && (t.category || "General") !== cat) return false;
     if (st !== "all" && t.status !== st) return false;
@@ -66,22 +69,32 @@ function renderTasks() {
     li.querySelectorAll("[data-act]").forEach(b => b.addEventListener("click", () => taskAction(t.id, b.dataset.act)));
     cols[t.status].appendChild(li);
   });
-  $("countTodo").textContent = counts.todo;
-  $("countInProgress").textContent = counts.in_progress;
-  $("countDone").textContent = counts.done;
-
-  const next = nextUpTask();
-  $("nextUp").hidden = !next;
-  $("tasksAllDone").hidden = !!next;
-  if (next) {
-    $("nextUpTitle").textContent = next.title;
-    $("nextUpMeta").textContent = next.priority + " priority \u2022 " + (next.category || "General") +
-      (next.due ? " \u2022 Due " + fmtDate(next.due) : "") + (isOverdue(next) ? " \u2022 Overdue" : "");
-    $("heroNextTask").textContent = "Next up: " + next.title + " (" + next.priority + ")";
-  } else {
-    $("heroNextTask").textContent = "No open tasks \u2014 you are all caught up.";
-  }
+  const setText = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  setText("countTodo", counts.todo);
+  setText("countInProgress", counts.in_progress);
+  setText("countDone", counts.done);
   updateStats();
+}
+/* The "next up" line: the hero on the home page and the preview panel on
+   the Tasks page. Runs on every page; each element is guarded. */
+function renderNextUp() {
+  const next = nextUpTask();
+  const panel = $("nextUp");
+  if (panel) panel.hidden = !next;
+  const allDone = $("tasksAllDone");
+  if (allDone) allDone.hidden = !!next;
+  if (next) {
+    const t = $("nextUpTitle");
+    if (t) t.textContent = next.title;
+    const m = $("nextUpMeta");
+    if (m) m.textContent = next.priority + " priority \u2022 " + (next.category || "General") +
+      (next.due ? " \u2022 Due " + fmtDate(next.due) : "") + (isOverdue(next) ? " \u2022 Overdue" : "");
+    const hero = $("heroNextTask");
+    if (hero) hero.textContent = "Next up: " + next.title + " (" + next.priority + ")";
+  } else {
+    const hero = $("heroNextTask");
+    if (hero) hero.textContent = "No open tasks \u2014 you are all caught up.";
+  }
 }
 
 function taskAction(id, act) {
@@ -140,6 +153,7 @@ function addTask(e) {
 }
 
 function updateStats() {
+  if (!$("statPosts")) return; // only the home page has the dashboard stats
   const notes = latestNotes();
   const maps = latestMaps();
   $("statPosts").textContent = notes.length;
@@ -156,8 +170,8 @@ function updateStats() {
     '<button type="button" class="cat-pill" data-cat="' + esc(c) + '">' + esc(c) + ' <b>' + perCat[c] + '</b></button>'
   ).join("");
   breakdown.querySelectorAll(".cat-pill").forEach(b => b.addEventListener("click", () => {
-    setCategory(b.dataset.cat);
-    $("blog").scrollIntoView({ behavior: "smooth" });
+    /* Dashboard pills open that category's own page in a new tab. */
+    window.open(categoryPageUrl(b.dataset.cat), "_blank");
   }));
   // Per-category counts on the three dashboard cards.
   document.querySelectorAll("[data-cat-count]").forEach(el => {

@@ -29,16 +29,22 @@
    rows stay in the database — permanent removal is via the Supabase
    dashboard Table Editor. Images are notes in category "Images" whose
    content is one Markdown image line.
-   NEW TAB BY DEFAULT: opening anything — a note card, a map card, an image,
-   a palette result, or a category tab — opens that item in a NEW browser
-   tab as its own page (detailUrl / mapUrl with the #note-<id> / #map-<id>
-   hash; category pages use the #cat-<slug> hash, e.g. #cat-networking).
-   Nothing opens inline on the main page any more; the detail view, map
-   builder and editor you see are always inside the tab that item opened
-   in. The NEW INTEL quick-capture box stays inline for fast capture, and
-   #new opens a blank editor in a new tab. Clicking a category tab that is
-   already active in this tab does nothing; any other tab opens its page
-   in a new tab and leaves this one alone.
+   NEW TAB BY DEFAULT, REAL PAGES: opening anything — a note card, a map
+   card, an image, a palette result, or a category tab — opens that item
+   in a NEW browser tab as its own page. The site is a REAL multi-page
+   site: index.html is the home page, notes.html is All notes, each
+   category has its own .html file (networking.html, ...), and maps.html,
+   images.html, tasks.html and trash.html are their own pages. A note's
+   own link is notes.html#note-<id>, a map's is maps.html#map-<id>; the
+   detail view, map builder and editor you see are always inside the tab
+   that item opened in. The NEW INTEL quick-capture box stays inline on
+   the home page for fast capture, and #new opens a blank editor in a new
+   tab. Pages are generated from one template by gen-pages.mjs (see
+   index.source.html) — never hand-edit a generated page's shared
+   sections. One shared script.js runs on every page and renders ONLY
+   that page's UI (see PAGE MODE below); every renderer and binding
+   no-ops when its elements are absent. Legacy #cat-<slug> links redirect
+   to the real category page.
    THEME: dark hacker theme is the default; the header toggle switches to
    a light professional theme. The choice persists in localStorage
    ("vv_theme") and is applied before first paint by the inline script in
@@ -61,9 +67,33 @@ const CATEGORIES = [
 const MAP_CATEGORY = "Network Maps";
 const IMAGE_CATEGORY = "Images";
 
-/* Category pages: every Knowledge Base tab opens as its own page in a NEW
-   browser tab (see openCategoryInNewTab), via the #cat-<slug> hash.
-   Slugs are URL-safe, lowercase, and round-trip back to the category
+/* ---------- PAGE MODE (multi-page site) ----------
+   The vault is a real multi-page site now: every section is its own .html
+   file in the project root, and each page declares itself with data-page
+   on <body> (category pages also carry data-category). script.js renders
+   ONLY that page's UI — a category page shows just its own notes, the
+   maps page just the builder, and so on. Renderers and bindings all
+   no-op when their elements are absent, so one shared script.js can run
+   on every page. The old #cat-<slug> hash only filtered the single page
+   in place; it is gone — a legacy #cat- link redirects to the real
+   category page instead (see routeFromHash). */
+const PAGE = (document.body.dataset.page || "home");
+const PAGE_CATEGORY = document.body.dataset.category || null;
+const IS_HOME = PAGE === "home";
+const IS_NOTES_PAGE = PAGE === "notes" || PAGE === "category";
+const IS_MAPS_PAGE = PAGE === "maps";
+const IS_IMAGES_PAGE = PAGE === "images";
+const IS_TASKS_PAGE = PAGE === "tasks";
+const IS_TRASH_PAGE = PAGE === "trash";
+/* Every page file lives in the project root; pagePath swaps the last path
+   segment so links work from any page (and any base path). */
+function pagePath(file) {
+  return location.pathname.replace(/[^/]*$/, file);
+}
+function pageUrl(file, hash) {
+  return location.origin + pagePath(file) + (hash || "");
+}
+/* Slugs are URL-safe, lowercase, and round-trip back to the category
    ("NAC & Zero Trust" -> "nac-zero-trust"; "All" -> "all"). */
 function categorySlug(c) {
   return String(c).toLowerCase().replace(/&/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -73,8 +103,10 @@ function categoryFromSlug(slug) {
   const hit = CATEGORIES.find(c => categorySlug(c) === slug);
   return hit || null;
 }
-function catUrl(c) {
-  return location.origin + location.pathname + "#cat-" + categorySlug(c);
+/* A category's own page: its slug file, or the All-notes page for "All". */
+function categoryPageUrl(c) {
+  if (!c || c === "All") return pageUrl("notes.html");
+  return pageUrl(categorySlug(c) + ".html");
 }
 const THEME_KEY = "vv_theme";
 
@@ -82,7 +114,7 @@ const DRAFTS_KEY = "vv_drafts";
 const TASKS_KEY = "vv_tasks";
 
 let allPosts = [];      // every row from Supabase (all versions, notes + maps)
-let activeCategory = "All";
+let activeCategory = PAGE_CATEGORY || "All"; // on a category page this is fixed by the page itself
 let postQuery = "";
 let tasks = loadTasks();
 let currentDetailId = null;   // id of the row currently open in the detail view
@@ -213,11 +245,12 @@ function extractLinks(text) {
 
 /* ---------------- posts (Supabase) + version grouping ---------------- */
 async function fetchPosts() {
-  if (!supabaseClient) { $("postsError").hidden = false; return; }
+  const postsError = $("postsError"); // only the notes/category pages have one
+  if (!supabaseClient) { if (postsError) postsError.hidden = false; return; }
   const { data, error } = await supabaseClient
     .from("notes").select("*").order("created_at", { ascending: false });
-  if (error) { console.error(error); $("postsError").hidden = false; logActivity("[!] vault sync failed — " + (error.message || "supabase error")); return; }
-  $("postsError").hidden = true;
+  if (error) { console.error(error); if (postsError) postsError.hidden = false; logActivity("[!] vault sync failed — " + (error.message || "supabase error")); return; }
+  if (postsError) postsError.hidden = true;
   allPosts = Array.isArray(data) ? data : [];
   // The synced lock row is vault infrastructure, not a note: strip it here
   // so it never reaches any list, search, stats, export or detail view.
@@ -319,10 +352,13 @@ function filteredPosts() {
 
 function renderPosts() {
   const grid = $("postsGrid");
+  if (!grid) return; // only the notes/category pages have a posts grid
   const list = filteredPosts();
   const total = latestNotes().length;
-  $("postsEmpty").hidden = list.length !== 0;
-  $("vaultCount").textContent = list.length + " of " + total + " notes shown" +
+  const empty = $("postsEmpty");
+  if (empty) empty.hidden = list.length !== 0;
+  const count = $("vaultCount");
+  if (count) count.textContent = list.length + " of " + total + " notes shown" +
     (activeCategory !== "All" ? " — " + activeCategory : "") +
     (postQuery ? ' — matching "' + postQuery + '"' : "");
   grid.innerHTML = list.map(p => {
@@ -359,10 +395,16 @@ function renderPosts() {
 
 /* ---------------- note detail view (deep-linkable: #note-<id>) ---------------- */
 function detailUrl(id) {
-  return location.origin + location.pathname + "#note-" + id;
+  return pageUrl("notes.html", "#note-" + id);
 }
 function openDetail(id, opts) {
   opts = opts || {};
+  if (!$("detailView")) {
+    /* This page has no detail view (e.g. home, maps) — the note lives on
+       its own page. */
+    location.replace(detailUrl(id));
+    return false;
+  }
   const row = allPosts.find(x => Number(x.id) === id);
   if (!row || isTombstoneRow(row) || isLockRow(row)) {
     if (!opts.fromHash) logActivity("[!] note #" + id + " not found in the vault");
@@ -416,63 +458,79 @@ function renderDetail(row) {
   bindDetailImages();
 }
 function hideDetailOnly() {
-  $("detailView").hidden = true;
+  const view = $("detailView");
+  if (view) view.hidden = true;
   currentDetailId = null;
   currentDetailRow = null;
 }
 function closeDetail() {
-  if ($("detailView").hidden) return;
+  const view = $("detailView");
+  if (!view || view.hidden) return;
   hideDetailOnly();
   if ((location.hash || "").match(/^#note-/)) location.hash = "blog";
 }
 
-/* Deep links: #note-<id> opens that note; #map-<id> opens that map in the
-   builder; #cat-<slug> filters the Knowledge Base to that category
-   ("all" = All). A fresh tab opened on a #note-, #map- or #cat- link loads
-   straight into that item / category (routeFromHash runs after the first
-   vault sync); any other hash closes the detail view. */
+/* Deep links, page-aware: #note-<id> opens that note; #map-<id> opens
+   that map in the builder; #new / #map-new / #image-new / #task-new open
+   the creation pages. A link opened on the WRONG page redirects to the
+   page that owns it (location.replace, so the back button stays sane).
+   Legacy #cat-<slug> links (the old same-page filter) redirect to the
+   real category page instead of filtering inline. A fresh tab opened on
+   one of these links loads straight into that item / page (routeFromHash
+   runs after the first vault sync); any other hash closes the detail view. */
 function routeFromHash() {
   const hash = location.hash || "";
-  if (hash === "#new") { enterNewNoteMode(); return; }
+  if (hash === "#new") {
+    if (!IS_NOTES_PAGE) { location.replace(pageUrl("notes.html", "#new")); return; }
+    enterNewNoteMode(); return;
+  }
   if (newNoteMode) exitNewNoteMode();
-  if (hash === "#map-new") { enterNewMapMode(); return; }
+  if (hash === "#map-new") {
+    if (!IS_MAPS_PAGE) { location.replace(pageUrl("maps.html", "#map-new")); return; }
+    enterNewMapMode(); return;
+  }
   if (mapNewMode) exitNewMapMode();
-  if (hash === "#image-new") { enterNewImageMode(); return; }
+  if (hash === "#image-new") {
+    if (!IS_IMAGES_PAGE) { location.replace(pageUrl("images.html", "#image-new")); return; }
+    enterNewImageMode(); return;
+  }
   if (imageNewMode) exitNewImageMode();
-  if (hash === "#task-new") { enterNewTaskMode(); return; }
+  if (hash === "#task-new") {
+    if (!IS_TASKS_PAGE) { location.replace(pageUrl("tasks.html", "#task-new")); return; }
+    enterNewTaskMode(); return;
+  }
   if (taskNewMode) exitNewTaskMode();
   const cm = hash.match(/^#cat-([a-z0-9-]+)$/);
   if (cm) {
     const cat = categoryFromSlug(cm[1]);
-    if (cat) {
-      setCategory(cat);
-    } else {
-      logActivity("[!] unknown category link #cat-" + cm[1] + " — showing All");
-      setCategory("All");
-    }
+    location.replace(categoryPageUrl(cat || "All"));
     return;
   }
   const m = hash.match(/^#note-(\d+)$/);
   if (m) {
     const id = Number(m[1]);
-    if (currentDetailId === id && !$("detailView").hidden) return;
+    if (!IS_NOTES_PAGE && !IS_IMAGES_PAGE) { location.replace(pageUrl("notes.html", "#note-" + id)); return; }
+    const view = $("detailView");
+    if (currentDetailId === id && view && !view.hidden) return;
     if (!openDetail(id, { fromHash: true })) logActivity("[!] link target #note-" + id + " not found in the vault");
     return;
   }
   const mm = hash.match(/^#map-(\d+)$/);
   if (mm) {
     const id = Number(mm[1]);
+    if (!IS_MAPS_PAGE) { location.replace(pageUrl("maps.html", "#map-" + id)); return; }
     const row = allPosts.find(x => Number(x.id) === id);
     if (row && isMapRow(row)) {
-      if (!$("detailView").hidden) hideDetailOnly();
+      hideDetailOnly();
       openMap(row);
-      $("maps").scrollIntoView({ behavior: "smooth" });
+      const sec = $("maps");
+      if (sec) sec.scrollIntoView({ behavior: "smooth" });
     } else {
       logActivity("[!] link target #map-" + id + " not found in the vault");
     }
     return;
   }
-  if (!$("detailView").hidden) hideDetailOnly();
+  hideDetailOnly();
 }
 
 async function copyDetailLink() {
@@ -511,9 +569,7 @@ function openDetailInNewTab(id) {
 const NEW_NOTE_PREFILL_KEY = "vv_new_note_prefill_v1";
 let newNoteMode = false;
 let newNotePrevTitle = "";
-function newNoteUrl() {
-  return location.origin + location.pathname + "#new";
-}
+function newNoteUrl() { return pageUrl("notes.html", "#new"); }
 function isNewNoteMode() { return newNoteMode; }
 function enterNewNoteMode() {
   if (newNoteMode) return;
@@ -524,6 +580,9 @@ function enterNewNoteMode() {
   hideDetailOnly();
   exitEditMode();
   $("postTitle").value = ""; $("postBody").value = "";
+  /* A category page's editor defaults to that page's category (a prefill
+     from a task/draft/button, handled just below, still wins). */
+  if (PAGE === "category") $("postCategory").value = PAGE_CATEGORY;
   // A task turned into a post — or a resumed draft — hands its text over
   // via localStorage; the #new route picks it up (one-shot, consumed here).
   try {
@@ -562,9 +621,9 @@ function exitNewNoteMode() {
    these routes; a tab that loads on the hash shows only that page. Saving
    a map or an image switches the tab to the saved item's own page, the
    same way publishPost does for notes. */
-function mapNewUrl() { return location.origin + location.pathname + "#map-new"; }
-function imageNewUrl() { return location.origin + location.pathname + "#image-new"; }
-function taskNewUrl() { return location.origin + location.pathname + "#task-new"; }
+function mapNewUrl() { return pageUrl("maps.html", "#map-new"); }
+function imageNewUrl() { return pageUrl("images.html", "#image-new"); }
+function taskNewUrl() { return pageUrl("tasks.html", "#task-new"); }
 let mapNewMode = false, imageNewMode = false, taskNewMode = false;
 let mapNewPrevTitle = "", imageNewPrevTitle = "", taskNewPrevTitle = "";
 function isNewMapMode() { return mapNewMode; }
@@ -733,9 +792,12 @@ async function restoreRow(tombstoneRow) {
   logActivity("[+] restored from Trash: \"" + (live.title || "Untitled") + "\"");
 }
 function renderTrashList() {
+  const list = $("trashList");
+  if (!list) return; // only the Trash page has a trash list
   const deleted = latestDeleted();
-  $("trashEmpty").hidden = deleted.length !== 0;
-  $("trashList").innerHTML = deleted.map(row => {
+  const empty = $("trashEmpty");
+  if (empty) empty.hidden = deleted.length !== 0;
+  list.innerHTML = deleted.map(row => {
     let deletedAt = row.created_at;
     try { deletedAt = JSON.parse(row.content || "").deletedAt || row.created_at; } catch (e) { /* keep created_at */ }
     const kind = row.category === MAP_CATEGORY ? "Map" : row.category === IMAGE_CATEGORY ? "Image" : "Note";
@@ -743,50 +805,62 @@ function renderTrashList() {
       '<div class="trash-meta">' + kind + " &bull; deleted " + esc(fmtDate(deletedAt)) + " " + esc(fmtTime(deletedAt)) + "</div></div>" +
       '<div class="actions"><button type="button" class="btn secondary small" data-restore="' + esc(row.id) + '">&#8618; Restore</button></div></div>';
   }).join("");
-  $("trashList").querySelectorAll("[data-restore]").forEach(b => b.addEventListener("click", () => {
+  list.querySelectorAll("[data-restore]").forEach(b => b.addEventListener("click", () => {
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.restore));
     if (row) restoreRow(row);
   }));
 }
 
-/* Category tabs + the original category grid. Clicking one opens that
-   category as its own page in a NEW browser tab — the tabs are pages now,
-   not inline filters (see openCategoryInNewTab). */
+/* Category tabs + the category grid (home page only). Each one is a REAL
+   link to that category's own page, opening in a NEW browser tab — the
+   tabs are pages now, not inline filters. The entry for the page you are
+   already on renders as a plain active label, not a link. The category
+   <select>s (editor, quick capture, task form) are filled wherever they
+   exist; every other page simply has none of these elements. */
 function buildCategoryUI() {
+  const currentFile = (location.pathname.split("/").pop() || "index.html");
   const tabs = $("categoryTabs");
-  const all = ["All"].concat(CATEGORIES);
-  tabs.innerHTML = all.map(c =>
-    '<button type="button" class="tab' + (c === activeCategory ? " active" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + "</button>"
-  ).join("");
-  tabs.querySelectorAll(".tab").forEach(b => b.addEventListener("click", () => openCategoryInNewTab(b.dataset.cat)));
-
+  if (tabs) {
+    const all = ["All"].concat(CATEGORIES);
+    tabs.innerHTML = all.map(c => {
+      const file = c === "All" ? "notes.html" : categorySlug(c) + ".html";
+      if (file === currentFile) return '<span class="tab active" aria-current="page">' + esc(c) + "</span>";
+      return '<a class="tab" href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
+    }).join("");
+  }
   const grid = $("categoryGrid");
-  grid.innerHTML = CATEGORIES.map(c =>
-    '<div data-cat="' + esc(c) + '" class="' + (c === activeCategory ? "active" : "") + '">' + esc(c) + "</div>"
-  ).join("");
-  grid.querySelectorAll("div").forEach(d => d.addEventListener("click", () => openCategoryInNewTab(d.dataset.cat)));
-
+  if (grid) {
+    grid.innerHTML = CATEGORIES.map(c => {
+      const file = categorySlug(c) + ".html";
+      if (file === currentFile) return '<div class="active" aria-current="page">' + esc(c) + "</div>";
+      return '<a href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
+    }).join("");
+  }
   const fillSelect = sel => {
+    if (!sel) return;
     sel.innerHTML = CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
   };
   fillSelect($("postCategory"));
   fillSelect($("qcCategory"));
   fillSelect($("taskCategory"));
   const tf = $("taskFilterCategory");
-  tf.innerHTML = '<option value="all">All categories</option>' +
+  if (tf) tf.innerHTML = '<option value="all">All categories</option>' +
     CATEGORIES.map(c => '<option value="' + esc(c) + '">' + esc(c) + "</option>").join("");
 }
-/* A category tab / grid tile opens that category as its own page in a NEW
-   browser tab (catUrl, #cat-<slug> hash). Clicking the category already
-   active in this tab does nothing — this tab stays exactly as it is.
-   (Internal filter switches — quick capture, publish, the palette — still
-   use setCategory directly and stay inline.) */
-function openCategoryInNewTab(c) {
-  if (c === activeCategory) return;
-  window.open(catUrl(c), "_blank");
+/* Open a category's own page in a NEW browser tab (palette + dashboard
+   pills use this). On the category's own page it does nothing — you are
+   already there. */
+function openCategoryPage(c) {
+  const file = c === "All" ? "notes.html" : categorySlug(c) + ".html";
+  if (file === (location.pathname.split("/").pop() || "index.html")) return;
+  window.open(categoryPageUrl(c), "_blank");
   logActivity("[>] opened category page: " + c);
 }
 function setCategory(c) {
+  /* A category page IS its category — there is nothing to filter in
+     place. Switching category from here opens that category's own page;
+     anything else just re-renders this page's list. */
+  if (PAGE === "category" && c !== PAGE_CATEGORY) { openCategoryPage(c); return; }
   activeCategory = c;
   closeDetail();
   buildCategoryUI();
@@ -859,9 +933,12 @@ function loadDrafts() {
 function saveDrafts(d) { localStorage.setItem(DRAFTS_KEY, JSON.stringify(d)); }
 
 function renderDrafts() {
+  const list = $("draftsList");
+  if (!list) return; // only the notes/category pages have the editor + drafts
   const drafts = loadDrafts();
-  $("draftsEmpty").hidden = drafts.length !== 0;
-  $("draftsList").innerHTML = drafts.map(d =>
+  const empty = $("draftsEmpty");
+  if (empty) empty.hidden = drafts.length !== 0;
+  list.innerHTML = drafts.map(d =>
     '<li><span><strong>' + esc(d.title || "Untitled draft") + '</strong> &bull; ' + esc(d.category || "General") +
     ' &bull; ' + esc(fmtDate(d.savedAt)) + '</span>' +
     '<span class="actions">' +
@@ -869,7 +946,7 @@ function renderDrafts() {
     '<button type="button" class="link-btn danger" data-del-draft="' + esc(d.id) + '">Delete</button>' +
     "</span></li>"
   ).join("");
-  $("draftsList").querySelectorAll("[data-resume]").forEach(b => b.addEventListener("click", () => {
+  list.querySelectorAll("[data-resume]").forEach(b => b.addEventListener("click", () => {
     const d = loadDrafts().find(x => x.id === b.dataset.resume);
     if (!d) return;
     /* A draft resumes in the blank-editor page in a NEW tab, never inline
@@ -886,7 +963,7 @@ function renderDrafts() {
     window.open(newNoteUrl(), "_blank");
     logActivity("[>] draft opened in a new tab: \"" + (d.title || "Untitled draft") + "\"");
   }));
-  $("draftsList").querySelectorAll("[data-del-draft]").forEach(b => b.addEventListener("click", () => {
+  list.querySelectorAll("[data-del-draft]").forEach(b => b.addEventListener("click", () => {
     if (!confirm("Delete this draft?")) return;
     saveDrafts(loadDrafts().filter(x => x.id !== b.dataset.delDraft));
     renderDrafts(); updateStats();
@@ -913,11 +990,13 @@ function saveDraft() {
 }
 function setPostStatus(msg, isError) {
   const el = $("postStatus");
+  if (!el) return;
   el.textContent = msg;
   el.classList.toggle("error", !!isError);
 }
 
 function enterEditMode(row) {
+  if (!$("postTitle")) return; // no editor on this page (e.g. the Images page)
   editingGroup = { title: row.title || "", category: row.category || "General" };
   $("postTitle").value = row.title || "";
   $("postCategory").value = row.category || "General";
@@ -931,7 +1010,9 @@ function enterEditMode(row) {
 }
 function exitEditMode() {
   editingGroup = null;
-  $("postTitle").value = ""; $("postBody").value = "";
+  const title = $("postTitle"), body = $("postBody");
+  if (!title || !body) return; // no editor on this page
+  title.value = ""; body.value = "";
   $("publishBtn").textContent = "Publish to Vault";
   $("cancelEditBtn").hidden = true;
   setPostStatus("");
@@ -963,12 +1044,19 @@ async function publishPost(e) {
     logActivity("[+] published: \"" + title + "\" [" + category + "]");
   }
   await fetchPosts();
+  if (PAGE === "category" && category !== PAGE_CATEGORY) {
+    /* This note belongs on another category's page — open it there in a
+       new tab instead of showing it on the wrong page. */
+    setPostStatus("[+] Published under " + category + " — opened in a new tab.");
+    if (newId) window.open(detailUrl(newId), "_blank");
+    return;
+  }
   setCategory(category);
   if (newId) {
     if (isNewNoteMode()) exitNewNoteMode(); // this tab now shows the saved note
     openDetail(newId);
   }
-  else $("blog").scrollIntoView({ behavior: "smooth" });
+  else { const b = $("blog"); if (b) b.scrollIntoView({ behavior: "smooth" }); }
 }
 
 /* ---------------- editor tools: sections, images, links ---------------- */
@@ -1081,14 +1169,20 @@ function insertReferenceLink() {
 
 /* ---------------- image lightbox (tap an image to view it larger) ---------------- */
 function openLightbox(src, alt) {
-  $("lightboxImg").src = src;
-  $("lightboxImg").alt = alt || "";
-  $("lightboxCaption").textContent = alt || "";
-  $("imgLightbox").hidden = false;
+  const lb = $("imgLightbox");
+  if (!lb) return;
+  const img = $("lightboxImg");
+  if (img) { img.src = src; img.alt = alt || ""; }
+  const cap = $("lightboxCaption");
+  if (cap) cap.textContent = alt || "";
+  lb.hidden = false;
 }
 function closeLightbox() {
-  $("imgLightbox").hidden = true;
-  $("lightboxImg").src = "";
+  const lb = $("imgLightbox");
+  if (!lb) return;
+  lb.hidden = true;
+  const img = $("lightboxImg");
+  if (img) img.src = "";
 }
 function bindDetailImages() {
   document.querySelectorAll("#detailBody .note-img, #detailBody .note-img-inline").forEach(img => {
@@ -1110,13 +1204,17 @@ function firstImageIn(content) {
 }
 function setImgGalleryStatus(msg, isError) {
   const el = $("imgGalleryStatus");
+  if (!el) return;
   el.textContent = msg;
   el.classList.toggle("error", !!isError);
 }
 function renderImagesList() {
+  const grid = $("imagesGrid");
+  if (!grid) return; // only the Images page has a gallery grid
   const images = latestImages();
-  $("imagesEmpty").hidden = images.length !== 0;
-  $("imagesGrid").innerHTML = images.map(row => {
+  const empty = $("imagesEmpty");
+  if (empty) empty.hidden = images.length !== 0;
+  grid.innerHTML = images.map(row => {
     const img = firstImageIn(row.content);
     const versions = versionsOf(row).length;
     return '<article class="image-card" data-id="' + esc(row.id) + '">' +
@@ -1134,11 +1232,11 @@ function renderImagesList() {
   /* Clicking a thumbnail opens the image's own page in a NEW browser tab —
      the lightbox is only for zooming a picture inside a note already open
      in this tab. */
-  $("imagesGrid").querySelectorAll("[data-img-open]").forEach(el =>
+  grid.querySelectorAll("[data-img-open]").forEach(el =>
     el.addEventListener("click", () => openDetailInNewTab(Number(el.dataset.imgOpen))));
-  $("imagesGrid").querySelectorAll("[data-img-tab]").forEach(b =>
+  grid.querySelectorAll("[data-img-tab]").forEach(b =>
     b.addEventListener("click", () => openDetailInNewTab(Number(b.dataset.imgTab))));
-  $("imagesGrid").querySelectorAll("[data-img-md]").forEach(b => b.addEventListener("click", async () => {
+  grid.querySelectorAll("[data-img-md]").forEach(b => b.addEventListener("click", async () => {
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.imgMd));
     if (!row) return;
     const img = firstImageIn(row.content);
@@ -1151,7 +1249,7 @@ function renderImagesList() {
       setImgGalleryStatus("[!] Copy failed — select the image text manually.", true);
     }
   }));
-  $("imagesGrid").querySelectorAll("[data-img-del]").forEach(b => b.addEventListener("click", () => {
+  grid.querySelectorAll("[data-img-del]").forEach(b => b.addEventListener("click", () => {
     const row = allPosts.find(x => Number(x.id) === Number(b.dataset.imgDel));
     if (row) softDeleteRow(row);
   }));
@@ -1207,12 +1305,13 @@ async function saveGalleryImage() {
     openDetail(Number(data[0].id));
     return;
   }
-  $("images").scrollIntoView({ behavior: "smooth" });
+  const sec = $("images"); if (sec) sec.scrollIntoView({ behavior: "smooth" });
 }
 
 /* ---------------- quick private note (original behaviour) ---------------- */
 async function saveNote() {
   const noteInput = $("noteInput");
+  if (!noteInput) return; // only the home page has the quick private note box
   const content = noteInput.value.trim();
   if (!content) { alert("Please write a note first."); return; }
   if (!supabaseClient) { alert("Supabase is not available right now."); return; }
@@ -1247,11 +1346,12 @@ const HERO_LINES = [
   "Palo Alto // NAC // SOC // Cloud Security"
 ];
 function startTyping() {
+  const el = $("typedTitle");
+  if (!el) return; // only the home page has the hero typewriter
   if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    $("typedTitle").textContent = HERO_LINES[1];
+    el.textContent = HERO_LINES[1];
     return;
   }
-  const el = $("typedTitle");
   let line = 0, ch = 0, deleting = false;
   const tick = () => {
     const text = HERO_LINES[line];
@@ -1309,24 +1409,29 @@ function startMatrixRain() {
 }
 
 /* ---------------- command palette (Ctrl+K) ---------------- */
+/* "Go to" commands open the page in a NEW tab (each section is its own
+   page now); "New Intel" lives on the home page — from anywhere else it
+   opens home in a new tab. */
 const PALETTE_COMMANDS = [
-  { tag: "go", label: "Go to Dashboard", run: () => scrollToId("dashboard") },
-  { tag: "go", label: "Go to Knowledge Base", run: () => scrollToId("blog") },
-  { tag: "go", label: "Go to Network Maps", run: () => scrollToId("maps") },
-  { tag: "go", label: "Go to Images", run: () => scrollToId("images") },
-  { tag: "go", label: "Go to Trash", run: () => scrollToId("trash") },
-  { tag: "go", label: "Go to Write a Post", run: () => scrollToId("write") },
-  { tag: "go", label: "Go to Tasks", run: () => scrollToId("tasks") },
-  { tag: "go", label: "Go to Cyber Lab", run: () => scrollToId("lab") },
-  { tag: "go", label: "Go to Portfolio", run: () => scrollToId("portfolio") },
-  { tag: "new", label: "New Intel — capture a concept to the vault", run: () => { scrollToId("quick-capture"); setTimeout(() => $("qcTitle").focus(), 400); } },
+  { tag: "go", label: "Go to Home", run: () => window.open(pageUrl("index.html"), "_blank") },
+  { tag: "go", label: "Go to All Notes", run: () => window.open(pageUrl("notes.html"), "_blank") },
+  ...CATEGORIES.map(c => ({ tag: "go", label: "Go to " + c, run: () => window.open(categoryPageUrl(c), "_blank") })),
+  { tag: "go", label: "Go to Network Maps", run: () => window.open(pageUrl("maps.html"), "_blank") },
+  { tag: "go", label: "Go to Images", run: () => window.open(pageUrl("images.html"), "_blank") },
+  { tag: "go", label: "Go to Trash", run: () => window.open(pageUrl("trash.html"), "_blank") },
+  { tag: "go", label: "Go to Write a Post", run: () => window.open(newNoteUrl(), "_blank") },
+  { tag: "go", label: "Go to Tasks", run: () => window.open(pageUrl("tasks.html"), "_blank") },
+  { tag: "new", label: "New Intel — capture a concept to the vault", run: () => {
+    if (IS_HOME) { scrollToId("quick-capture"); setTimeout(() => { const q = $("qcTitle"); if (q) q.focus(); }, 400); }
+    else window.open(pageUrl("index.html", "#quick-capture"), "_blank");
+  } },
   { tag: "new", label: "New Task", run: () => window.open(taskNewUrl(), "_blank") },
   { tag: "new", label: "New Draft (long-form editor)", run: () => window.open(newNoteUrl(), "_blank") },
   { tag: "new", label: "New Network Map", run: () => window.open(mapNewUrl(), "_blank") },
   { tag: "new", label: "New Image — upload a lab photo", run: () => window.open(imageNewUrl(), "_blank") },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
   { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
-  { tag: "filter", label: "Show all notes", run: () => { setCategory("All"); scrollToId("blog"); } }
+  { tag: "filter", label: "Show all notes", run: () => window.open(pageUrl("notes.html"), "_blank") }
 ];
 function scrollToId(id) {
   const el = $(id);
@@ -1401,7 +1506,7 @@ function initPalette() {
       $("paletteOverlay").hidden ? openPalette() : closePalette();
     } else if (e.key === "Escape" && !$("paletteOverlay").hidden) {
       closePalette();
-    } else if (e.key === "Escape" && !$("imgLightbox").hidden) {
+    } else if (e.key === "Escape" && $("imgLightbox") && !$("imgLightbox").hidden) {
       closeLightbox();
     }
   });
@@ -2080,8 +2185,18 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 /* Everything below used to run on DOMContentLoaded; now it runs only after
    the lock is unlocked (or skipped via a valid session / remembered device).
-   Deep links (#note-<id>, #map-<id>, #cat-<slug>) are honoured because routeFromHash()
-   runs after fetchPosts() here, exactly as before. */
+   Deep links (#note-<id>, #map-<id>, #new, #map-new, #image-new, #task-new)
+   are honoured because routeFromHash() runs after fetchPosts() here,
+   exactly as before; a link opened on the wrong page redirects to the
+   page that owns it, and legacy #cat-<slug> links redirect to the real
+   category page. */
+/* Bind only when the element exists on THIS page — one shared script.js
+   runs on every page, and most pages only have a subset of the UI. */
+function on(id, event, fn) {
+  const el = $(id);
+  if (el) el.addEventListener(event, fn);
+  return el;
+}
 function startApp() {
   if (appStarted) return;
   appStarted = true;
@@ -2094,72 +2209,84 @@ function startApp() {
   startMatrixRain();
   initPalette();
   initMapCanvas();
-  $("postSearch").addEventListener("input", e => { postQuery = e.target.value.trim().toLowerCase(); renderPosts(); });
-  // Detail view
-  $("detailBack").addEventListener("click", () => { closeDetail(); $("blog").scrollIntoView({ behavior: "smooth" }); });
-  $("detailEditBtn").addEventListener("click", () => { if (currentDetailRow) enterEditMode(currentDetailRow); });
-  $("viewLatestBtn").addEventListener("click", () => {
+  on("postSearch", "input", e => { postQuery = e.target.value.trim().toLowerCase(); renderPosts(); });
+  // Detail view (notes/category/images pages)
+  on("detailBack", "click", () => { closeDetail(); const b = $("blog"); if (b) b.scrollIntoView({ behavior: "smooth" }); });
+  on("detailEditBtn", "click", () => {
+    if (!currentDetailRow) return;
+    if (IS_IMAGES_PAGE) { window.open(detailUrl(Number(currentDetailRow.id)), "_blank"); return; } // no editor on the Images page — edit on the note's own page
+    enterEditMode(currentDetailRow);
+  });
+  on("viewLatestBtn", "click", () => {
     if (!currentDetailRow) return;
     const latest = versionsOf(currentDetailRow)[0];
     if (latest) openDetailInNewTab(Number(latest.id));
   });
-  $("detailCopyLinkBtn").addEventListener("click", copyDetailLink);
-  $("detailOpenTabBtn").addEventListener("click", () => openDetailInNewTab());
-  $("detailCopyMdBtn").addEventListener("click", copyCurrentAsMarkdown);
-  $("detailDeleteBtn").addEventListener("click", () => { if (currentDetailRow) softDeleteRow(currentDetailRow); });
-  // Hash routing for deep links (#note-<id>)
+  on("detailCopyLinkBtn", "click", copyDetailLink);
+  on("detailOpenTabBtn", "click", () => openDetailInNewTab());
+  on("detailCopyMdBtn", "click", copyCurrentAsMarkdown);
+  on("detailDeleteBtn", "click", () => { if (currentDetailRow) softDeleteRow(currentDetailRow); });
+  // Hash routing for deep links (#note-<id>, #map-<id>, #new, ...)
   window.addEventListener("hashchange", routeFromHash);
-  // Lightbox
-  $("imgLightbox").addEventListener("click", e => { if (e.target === $("imgLightbox") || e.target.id === "lightboxClose" || e.target.id === "lightboxImg") closeLightbox(); });
-  $("lightboxClose").addEventListener("click", closeLightbox);
-  // Editor
-  $("postForm").addEventListener("submit", publishPost);
-  $("saveDraftBtn").addEventListener("click", saveDraft);
-  $("cancelEditBtn").addEventListener("click", exitEditMode);
-  $("clearEditorBtn").addEventListener("click", () => {
+  // Lightbox (notes/category/images pages)
+  on("imgLightbox", "click", e => { if (e.target === $("imgLightbox") || e.target.id === "lightboxClose" || e.target.id === "lightboxImg") closeLightbox(); });
+  on("lightboxClose", "click", closeLightbox);
+  // Editor (notes/category pages)
+  on("postForm", "submit", publishPost);
+  on("saveDraftBtn", "click", saveDraft);
+  on("cancelEditBtn", "click", exitEditMode);
+  on("clearEditorBtn", "click", () => {
     exitEditMode();
     $("postTitle").value = ""; $("postBody").value = ""; setPostStatus("");
   });
-  $("addSectionBtn").addEventListener("click", addSection);
-  $("addImageBtn").addEventListener("click", () => { $("imagePanel").hidden = !$("imagePanel").hidden; $("linkPanel").hidden = true; });
-  $("closeImgPanelBtn").addEventListener("click", () => { $("imagePanel").hidden = true; });
-  $("insertImgUrlBtn").addEventListener("click", insertImageUrl);
-  $("imgFileInput").addEventListener("change", e => { handleImageUpload(e.target.files && e.target.files[0]); });
-  $("addLinkBtn").addEventListener("click", () => { $("linkPanel").hidden = !$("linkPanel").hidden; $("imagePanel").hidden = true; });
-  $("closeLinkPanelBtn").addEventListener("click", () => { $("linkPanel").hidden = true; });
-  $("insertLinkBtn").addEventListener("click", insertReferenceLink);
-  // Quick capture
-  $("quickCaptureForm").addEventListener("submit", quickCapture);
-  $("qcDraftBtn").addEventListener("click", quickCaptureDraft);
-  $("qcClearBtn").addEventListener("click", () => {
+  on("addSectionBtn", "click", addSection);
+  on("addImageBtn", "click", () => { $("imagePanel").hidden = !$("imagePanel").hidden; $("linkPanel").hidden = true; });
+  on("closeImgPanelBtn", "click", () => { $("imagePanel").hidden = true; });
+  on("insertImgUrlBtn", "click", insertImageUrl);
+  on("imgFileInput", "change", e => { handleImageUpload(e.target.files && e.target.files[0]); });
+  on("addLinkBtn", "click", () => { $("linkPanel").hidden = !$("linkPanel").hidden; $("imagePanel").hidden = true; });
+  on("closeLinkPanelBtn", "click", () => { $("linkPanel").hidden = true; });
+  on("insertLinkBtn", "click", insertReferenceLink);
+  // "+ New note" / "+ New note in <Category>" (notes/category pages) —
+  // opens the blank editor as its own page in a NEW tab.
+  on("noteNewBtn", "click", () => {
+    if (PAGE === "category") {
+      try { localStorage.setItem(NEW_NOTE_PREFILL_KEY, JSON.stringify({ title: "", category: PAGE_CATEGORY, body: "", source: "new-note-button" })); } catch (e) {}
+    }
+    window.open(newNoteUrl(), "_blank");
+  });
+  // Quick capture (home page only)
+  on("quickCaptureForm", "submit", quickCapture);
+  on("qcDraftBtn", "click", quickCaptureDraft);
+  on("qcClearBtn", "click", () => {
     $("qcTitle").value = ""; $("qcBody").value = ""; $("qcStatus").textContent = ""; $("qcStatus").classList.remove("error");
   });
-  $("exportJsonBtn").addEventListener("click", exportNotesJSON);
-  $("exportMdBtn").addEventListener("click", exportNotesMD);
-  // Tasks
-  $("taskForm").addEventListener("submit", addTask);
-  ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id =>
-    $(id).addEventListener("input", renderTasks));
-  // Images gallery — "+ New image" opens the upload page in a NEW tab.
-  $("imgNewBtn").addEventListener("click", () => window.open(imageNewUrl(), "_blank"));
-  $("imgFileUpload").addEventListener("change", e => { handleGalleryFile(e.target.files && e.target.files[0]); });
-  $("imgUploadBtn").addEventListener("click", saveGalleryImage);
+  on("exportJsonBtn", "click", exportNotesJSON);
+  on("exportMdBtn", "click", exportNotesMD);
+  // Tasks (tasks page only)
+  on("taskForm", "submit", addTask);
+  ["taskSearch", "taskFilterCategory", "taskFilterStatus"].forEach(id => on(id, "input", renderTasks));
+  // Images gallery (images page only) — "+ New image" opens the upload page in a NEW tab.
+  on("imgNewBtn", "click", () => window.open(imageNewUrl(), "_blank"));
+  on("imgFileUpload", "change", e => { handleGalleryFile(e.target.files && e.target.files[0]); });
+  on("imgUploadBtn", "click", saveGalleryImage);
   // Tasks — "+ New task" opens the task form in a NEW tab.
-  $("taskNewBtn").addEventListener("click", () => window.open(taskNewUrl(), "_blank"));
-  // A tab opened on #new is a blank editor page, not the main page — same
-  // for #map-new (blank builder), #image-new (photo upload) and #task-new.
-  if ((location.hash || "") === "#new") enterNewNoteMode();
-  if ((location.hash || "") === "#map-new") enterNewMapMode();
-  if ((location.hash || "") === "#image-new") enterNewImageMode();
-  if ((location.hash || "") === "#task-new") enterNewTaskMode();
-  // Network Maps — "+ New map" opens a blank builder in a NEW tab.
-  $("mapAddDeviceBtn").addEventListener("click", addMapDevice);
-  $("mapModeSelectBtn").addEventListener("click", () => setMapMode("select"));
-  $("mapModeConnectBtn").addEventListener("click", () => setMapMode("connect"));
-  $("mapDeleteSelectedBtn").addEventListener("click", deleteSelectedMapItem);
-  $("mapNewBtn").addEventListener("click", () => window.open(mapNewUrl(), "_blank"));
-  $("mapSaveBtn").addEventListener("click", saveMap);
-  $("mapExportJsonBtn").addEventListener("click", exportCurrentMapJSON);
-  $("mapExportPngBtn").addEventListener("click", exportCurrentMapPNG);
+  on("taskNewBtn", "click", () => window.open(taskNewUrl(), "_blank"));
+  // Network Maps (maps page only) — "+ New map" opens a blank builder in a NEW tab.
+  on("mapAddDeviceBtn", "click", addMapDevice);
+  on("mapModeSelectBtn", "click", () => setMapMode("select"));
+  on("mapModeConnectBtn", "click", () => setMapMode("connect"));
+  on("mapDeleteSelectedBtn", "click", deleteSelectedMapItem);
+  on("mapNewBtn", "click", () => window.open(mapNewUrl(), "_blank"));
+  on("mapSaveBtn", "click", saveMap);
+  on("mapExportJsonBtn", "click", exportCurrentMapJSON);
+  on("mapExportPngBtn", "click", exportCurrentMapPNG);
+  // A tab opened on a creation hash is that creation's own page — but
+  // only on the page that owns it; anywhere else, go to the right page.
+  const h = location.hash || "";
+  if (h === "#new") { if (IS_NOTES_PAGE) enterNewNoteMode(); else location.replace(pageUrl("notes.html", "#new")); }
+  else if (h === "#map-new") { if (IS_MAPS_PAGE) enterNewMapMode(); else location.replace(pageUrl("maps.html", "#map-new")); }
+  else if (h === "#image-new") { if (IS_IMAGES_PAGE) enterNewImageMode(); else location.replace(pageUrl("images.html", "#image-new")); }
+  else if (h === "#task-new") { if (IS_TASKS_PAGE) enterNewTaskMode(); else location.replace(pageUrl("tasks.html", "#task-new")); }
   fetchPosts();
 }

@@ -225,12 +225,12 @@ kbd {
 /* ---------- Category grid / tabs / search ---------- */
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .category-grid { margin-bottom: 26px; }
-.grid div {
+.grid div, .grid a {
   background: var(--panel); padding: 16px 12px; border-radius: 10px; font-weight: 700; text-align: center;
   cursor: pointer; border: 1px solid var(--line); color: var(--muted); font-size: 13px;
 }
-.grid div:hover { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px rgba(0,255,65,0.15); }
-.grid div.active { border-color: var(--green); background: rgba(0,255,65,0.1); color: var(--green); text-shadow: 0 0 8px rgba(0,255,65,0.6); }
+.grid div:hover, .grid a:hover { border-color: var(--green); color: var(--green); box-shadow: 0 0 14px rgba(0,255,65,0.15); }
+.grid div.active, .grid a.active { border-color: var(--green); background: rgba(0,255,65,0.1); color: var(--green); text-shadow: 0 0 8px rgba(0,255,65,0.6); }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .tab {
   padding: 7px 13px; border-radius: 999px; border: 1px solid var(--line);
@@ -238,6 +238,13 @@ kbd {
 }
 .tab:hover { border-color: var(--green); color: var(--green); }
 .tab.active { background: var(--green); border-color: var(--green); color: var(--on-green); box-shadow: 0 0 14px rgba(0,255,65,0.4); }
+/* Tabs and tiles are real links to real pages now (multi-page site) —
+   anchors must look exactly like the buttons/divs they replaced. */
+a.tab, .grid a { text-decoration: none; }
+/* "Back to home" link at the top of every non-home page. */
+.back-home { margin: 0 0 10px; }
+.back-home a { color: var(--green); text-decoration: none; font-weight: 700; font-size: 13px; }
+.back-home a:hover { text-decoration: underline; }
 .search-row { margin-bottom: 18px; }
 .search-row input, .task-filters input { width: 100%; max-width: 560px; }
 .vault-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
