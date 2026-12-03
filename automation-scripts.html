@@ -120,6 +120,63 @@ try {
     <label for="postCategory">Category</label>
     <select id="postCategory"></select>
     <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
+    <div class="fmt-toolbar" role="toolbar" aria-label="Format text" data-fmt-for="postBody">
+      <div class="fmt-group">
+        <button type="button" class="fmt-btn" data-fmt="bold" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
+        <button type="button" class="fmt-btn" data-fmt="italic" title="Italic (Ctrl+I)" aria-pressed="false"><i>I</i></button>
+        <button type="button" class="fmt-btn" data-fmt="underline" title="Underline (Ctrl+U)" aria-pressed="false"><u>U</u></button>
+        <button type="button" class="fmt-btn" data-fmt="strike" title="Strikethrough" aria-pressed="false"><s>S</s></button>
+      </div>
+      <div class="fmt-group">
+        <button type="button" class="fmt-btn" data-fmt="heading" title="Heading" aria-pressed="false">H1</button>
+        <button type="button" class="fmt-btn" data-fmt="bullet" title="Bullet list" aria-pressed="false">&#8226; List</button>
+        <button type="button" class="fmt-btn" data-fmt="numbered" title="Numbered list" aria-pressed="false">1. List</button>
+        <button type="button" class="fmt-btn" data-fmt="link" title="Link">&#128279;</button>
+      </div>
+      <div class="fmt-group">
+        <label class="fmt-label">Size
+          <select class="fmt-select" data-fmt-select="size" title="Font size" aria-label="Font size">
+            <option value="">Normal</option>
+            <option value="0.85em">Small</option>
+            <option value="1.25em">Large</option>
+            <option value="1.6em">Huge</option>
+          </select>
+        </label>
+        <label class="fmt-label">Font
+          <select class="fmt-select" data-fmt-select="font" title="Font family" aria-label="Font family">
+            <option value="">Default</option>
+            <option value="sans-serif">Sans</option>
+            <option value="serif">Serif</option>
+            <option value="monospace">Mono</option>
+          </select>
+        </label>
+      </div>
+      <div class="fmt-group">
+        <span class="fmt-label">Highlight</span>
+        <span class="fmt-swatches" data-fmt-swatches="highlight">
+          <button type="button" class="fmt-swatch" data-fmt-color="#fff176" style="--sw:#fff176" title="Highlight yellow" aria-label="Highlight yellow"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#a5d6a7" style="--sw:#a5d6a7" title="Highlight green" aria-label="Highlight green"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#f8bbd0" style="--sw:#f8bbd0" title="Highlight pink" aria-label="Highlight pink"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#bbdefb" style="--sw:#bbdefb" title="Highlight blue" aria-label="Highlight blue"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#ffe0b2" style="--sw:#ffe0b2" title="Highlight orange" aria-label="Highlight orange"></button>
+          <button type="button" class="fmt-swatch fmt-swatch-none" data-fmt-color="" title="No highlight" aria-label="No highlight">&#10005;</button>
+        </span>
+      </div>
+      <div class="fmt-group">
+        <span class="fmt-label">Colour</span>
+        <span class="fmt-swatches" data-fmt-swatches="color">
+          <button type="button" class="fmt-swatch" data-fmt-color="#ff5252" style="--sw:#ff5252" title="Red text" aria-label="Red text"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#69f0ae" style="--sw:#69f0ae" title="Green text" aria-label="Green text"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#40c4ff" style="--sw:#40c4ff" title="Blue text" aria-label="Blue text"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#ffab40" style="--sw:#ffab40" title="Orange text" aria-label="Orange text"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#ea80fc" style="--sw:#ea80fc" title="Purple text" aria-label="Purple text"></button>
+          <button type="button" class="fmt-swatch fmt-swatch-none" data-fmt-color="" title="Default text colour" aria-label="Default text colour">&#10005;</button>
+        </span>
+      </div>
+      <div class="fmt-group">
+        <button type="button" class="fmt-btn fmt-clear" data-fmt="clear" title="Clear formatting">&#10005; Clear</button>
+      </div>
+    </div>
     <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
 
     <div class="editor-toolbar">

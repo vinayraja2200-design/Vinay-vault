@@ -175,8 +175,18 @@ function fmtTime(iso) {
   return isNaN(d) ? "" : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 function excerpt(text, n) {
-  const t = String(text || "").replace(/\s+/g, " ").trim();
+  const t = stripFmt(text).replace(/\s+/g, " ").trim();
   return t.length > n ? t.slice(0, n).trim() + "…" : t;
+}
+/* Plain-text view of a body for excerpts and the recent-notes list: drop
+   the toolbar's Markdown/HTML formatting markers, keep the words. */
+function stripFmt(text) {
+  return String(text || "")
+    .replace(/<span style="[^"]*">|<\/span>|<mark(?: style="[^"]*")?>|<\/mark>|<\/?u>/g, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1").replace(/~~([^~]+)~~/g, "$1").replace(/`([^`]+)`/g, "$1")
+    .replace(/(^|[\s\(\[{])\*([^\*\n]+?)\*(?=$|[\s\)\]}.,;:!?])/g, "$1$2")
+    .replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)\s]+\)/g, "$1");
 }
 /* Terminal-style activity log — last action, always visible on the dashboard. */
 function logActivity(msg) {
@@ -189,28 +199,103 @@ function logActivity(msg) {
    Text is HTML-escaped first, then Markdown tokens are turned into real
    elements. Links are only honoured for http:// and https:// — anything
    else is rendered as plain text, never as a clickable link. Images are
-   honoured for http(s):// and data:image/ (uploaded images are data URLs). */
+   honoured for http(s):// and data:image/ (uploaded images are data URLs).
+   Emphasis: **bold**, *italic*, ~~strike~~ and `code` (single * only —
+   _italic_ is deliberately NOT supported: snake_case identifiers such as
+   my_var are common in network notes and must never become italics).
+   The formatting toolbar also writes a small allowlist of inline HTML —
+   <u>, <mark> and <span style="..."> with only font-size / font-family /
+   color / background-color and safe values (see sanitizeFmtStyle). Those
+   tags are lifted out before escaping and restored afterwards, so a note
+   can never inject arbitrary HTML: anything not on the allowlist is
+   escaped exactly as before. */
+function isSafeColor(val) {
+  if (/^#[0-9a-fA-F]{3}$/.test(val) || /^#[0-9a-fA-F]{6}$/.test(val)) return true;
+  const rgb = val.match(/^rgba?\((\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})(?:,\s*(0|1|0?\.\d+))?\)$/);
+  if (rgb) {
+    if (+rgb[1] > 255 || +rgb[2] > 255 || +rgb[3] > 255) return false;
+    if (val.indexOf("rgba") === 0 && rgb[4] === undefined) return false;
+    return true;
+  }
+  return ["red", "green", "blue", "orange", "purple", "yellow", "pink", "black", "white",
+    "gray", "grey", "teal", "brown", "navy", "maroon", "olive", "lime", "aqua", "fuchsia", "silver"]
+    .indexOf(String(val).toLowerCase()) >= 0;
+}
+/* Keep only the safe style declarations (font-size / font-family / color /
+   background-color with validated values); drop everything else, e.g.
+   position, background-image, url(...) — so a hand-edited note body can
+   never smuggle layout or network behaviour into the page. */
+function sanitizeFmtStyle(style) {
+  const out = [];
+  String(style || "").split(";").forEach(decl => {
+    const i = decl.indexOf(":");
+    if (i <= 0) return;
+    const prop = decl.slice(0, i).trim().toLowerCase();
+    const val = decl.slice(i + 1).trim();
+    if (prop === "font-size") {
+      const m = val.match(/^(\d+(?:\.\d+)?)(px|em|rem|%)$/);
+      if (!m) return;
+      const n = parseFloat(m[1]), u = m[2];
+      if (u === "px" && (n < 10 || n > 48)) return;
+      if ((u === "em" || u === "rem") && (n < 0.5 || n > 3)) return;
+      if (u === "%" && (n < 50 || n > 300)) return;
+      out.push("font-size: " + val);
+    } else if (prop === "font-family") {
+      if (/^(monospace|sans-serif|serif|ui-monospace|system-ui|Georgia|Arial|Helvetica|Verdana|"Courier New"|"Times New Roman"|"JetBrains Mono")$/.test(val)) out.push("font-family: " + val);
+    } else if (prop === "color" || prop === "background-color") {
+      if (isSafeColor(val)) out.push(prop + ": " + val);
+    }
+  });
+  return out.join("; ");
+}
+/* Emphasis on already-escaped text. Markers must hug non-space text on
+   both sides, so "2 * 3 * 4" and "a * b" stay literal. Runs after esc(),
+   so entities such as &amp; can never be mistaken for markup. */
+function renderEmphasis(html) {
+  html = String(html || "").replace(/`([^\s`](?:[^`\n]*[^\s`])?)`/g, (m, c) => "<code>" + c + "</code>");
+  html = html.replace(/\*\*([^\s*](?:[^*\n]*[^\s*])?)\*\*/g, (m, c) => "<strong>" + c + "</strong>");
+  html = html.replace(/(^|[\s\(\[{\u0001])\*([^\s*](?:[^*\n]*[^\s*])?)\*(?=$|[\s\)\]}<.,;:!?])/g, (m, pre, c) => pre + "<em>" + c + "</em>");
+  html = html.replace(/~~([^\s~](?:[^~\n]*[^\s~])?)~~/g, (m, c) => "<del>" + c + "</del>");
+  return html;
+}
 function renderInline(text) {
+  /* Lift allowlisted formatting tags out first (\u0001 placeholders the
+     escaper leaves alone), so their markup survives while everything else
+     is escaped. Inner text is rendered through renderInline again, so
+     **bold inside <u>…</u>** and the like nest correctly. */
+  const saved = [];
+  const lifted = String(text || "").replace(/<(u|mark|span)(?:\s+style="([^"]*)")?>([\s\S]*?)<\/\1>/g, (m, tag, styleAttr, inner) => {
+    saved.push({ tag: tag, style: sanitizeFmtStyle(styleAttr || ""), inner: inner });
+    return "\u0001" + (saved.length - 1) + "\u0001";
+  });
   const re = /!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<)]+)/g;
   let html = "", last = 0, m;
-  while ((m = re.exec(String(text || ""))) !== null) {
-    html += esc(text.slice(last, m.index));
+  while ((m = re.exec(lifted)) !== null) {
+    html += renderEmphasis(esc(lifted.slice(last, m.index)));
     if (m[1] !== undefined) { // Markdown image ![alt](src)
       const src = m[2];
       if (/^(https?:\/\/|data:image\/)/i.test(src)) {
         html += '<img class="note-img-inline" src="' + esc(src) + '" alt="' + esc(m[1]) + '" loading="lazy" />';
-      } else { html += esc(m[0]); }
+      } else { html += renderEmphasis(esc(m[0])); }
     } else if (m[3] !== undefined) { // Markdown link [label](url)
       const url = m[4];
       if (/^https?:\/\//i.test(url)) {
-        html += '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + esc(m[3]) + "</a>";
-      } else { html += esc(m[0]); }
+        html += '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">' + renderEmphasis(esc(m[3])) + "</a>";
+      } else { html += renderEmphasis(esc(m[0])); }
     } else { // bare http(s) URL
       html += '<a href="' + esc(m[5]) + '" target="_blank" rel="noopener noreferrer">' + esc(m[5]) + "</a>";
     }
     last = m.index + m[0].length;
   }
-  html += esc(String(text || "").slice(last));
+  html += renderEmphasis(esc(lifted.slice(last)));
+  if (saved.length) {
+    html = html.replace(/\u0001(\d+)\u0001/g, (m, i) => {
+      const s = saved[Number(i)];
+      if (!s) return "";
+      const styleAttr = s.style ? ' style="' + esc(s.style) + '"' : "";
+      return "<" + s.tag + styleAttr + ">" + renderInline(s.inner) + "</" + s.tag + ">";
+    });
+  }
   return html;
 }
 
@@ -220,24 +305,32 @@ function renderInline(text) {
 function renderBody(text) {
   const lines = String(text || "").split("\n");
   const blocks = [];
-  let list = null;
+  let list = null, olist = null;
   const flushList = () => { if (list) { blocks.push({ type: "ul", items: list }); list = null; } };
+  const flushOList = () => { if (olist) { blocks.push({ type: "ol", items: olist }); olist = null; } };
+  const flushAllLists = () => { flushList(); flushOList(); };
   for (const raw of lines) {
     const line = raw.trim();
-    if (!line) { flushList(); continue; }
-    if (line.startsWith("## ")) { flushList(); blocks.push({ type: "h2", text: line.slice(3).trim() }); }
-    else if (line.startsWith("# ")) { flushList(); blocks.push({ type: "h1", text: line.slice(2).trim() }); }
+    if (!line) { flushAllLists(); continue; }
+    if (line.startsWith("## ")) { flushAllLists(); blocks.push({ type: "h2", text: line.slice(3).trim() }); }
+    else if (line.startsWith("# ")) { flushAllLists(); blocks.push({ type: "h1", text: line.slice(2).trim() }); }
     else if (/^!\[([^\]]*)\]\(([^)\s]+)\)$/.test(line)) {
-      flushList();
+      flushAllLists();
       const m = line.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
       blocks.push({ type: "img", alt: m[1], src: m[2] });
     }
     else if (line.startsWith("- ") || line.startsWith("* ")) {
+      flushOList();
       if (!list) list = [];
       list.push(line.slice(2));
-    } else { flushList(); blocks.push({ type: "p", text: line }); }
+    }
+    else if (/^\d+\.\s+/.test(line)) { // numbered list "1. first step" — <ol> re-numbers, so the typed numbers are only a marker
+      flushList();
+      if (!olist) olist = [];
+      olist.push(line.replace(/^\d+\.\s+/, ""));
+    } else { flushAllLists(); blocks.push({ type: "p", text: line }); }
   }
-  flushList();
+  flushAllLists();
   let html = "", inSection = false;
   const closeSection = () => { if (inSection) { html += "</details>"; inSection = false; } };
   for (const b of blocks) {
@@ -252,6 +345,8 @@ function renderBody(text) {
       html += "<p>" + renderInline(b.text) + "</p>";
     } else if (b.type === "ul") {
       html += "<ul>" + b.items.map(it => "<li>" + renderInline(it) + "</li>").join("") + "</ul>";
+    } else if (b.type === "ol") {
+      html += "<ol>" + b.items.map(it => "<li>" + renderInline(it) + "</li>").join("") + "</ol>";
     } else if (b.type === "img") {
       if (/^(https?:\/\/|data:image\/)/i.test(b.src)) {
         html += '<figure class="note-figure"><img class="note-img" src="' + esc(b.src) + '" alt="' + esc(b.alt) + '" loading="lazy" />' +
@@ -1727,6 +1822,264 @@ function insertReferenceLink() {
   logActivity("[+] reference link added to editor");
 }
 
+/* ---------------- formatting toolbar (Word-like, for the textareas) -------
+   The toolbar only edits the textarea's TEXT — Bold becomes **…**, Italic
+   *…*, Underline <u>…</u>, highlight <mark style="…">…</mark>, font size /
+   font / colour <span style="…">…</span>. renderBody()/renderInline()
+   turn that markup back into formatted HTML in the detail view, so
+   nothing about saving changes: Publish, Save to Vault, drafts and
+   version-based editing all take the textarea value exactly as before.
+   Buttons act on the current selection; with no selection, inline marks
+   are inserted with the caret between them so he can type formatted text.
+   Clicking a toolbar button must not steal the selection — the textarea's
+   selection is saved on select/keyup/click/blur and restored before every
+   action, and mousedown on buttons is prevented for the same reason
+   (selects are exempt: they need the mousedown to open). */
+function fmtGetSel(ta) { return { start: ta.selectionStart || 0, end: ta.selectionEnd || 0 }; }
+function fmtSetSel(ta, start, end) {
+  try { ta.focus(); ta.setSelectionRange(start, end); } catch (e) {}
+}
+function fmtSaveSel(ta) {
+  try { ta._fmtSel = { start: ta.selectionStart, end: ta.selectionEnd }; } catch (e) {}
+}
+function fmtRestoreSel(ta) {
+  const s = ta._fmtSel;
+  if (s) { try { ta.setSelectionRange(s.start, s.end); } catch (e) {} }
+}
+/* Wrap the selection in open/close, or unwrap it when already wrapped. */
+function fmtWrapInline(ta, open, close) {
+  const v = ta.value, s = fmtGetSel(ta);
+  if (s.start === s.end) {
+    ta.value = v.slice(0, s.start) + open + close + v.slice(s.end);
+    fmtSetSel(ta, s.start + open.length, s.start + open.length);
+    return;
+  }
+  const sel = v.slice(s.start, s.end);
+  if (v.slice(s.start - open.length, s.start) === open && v.slice(s.end, s.end + close.length) === close) {
+    ta.value = v.slice(0, s.start - open.length) + sel + v.slice(s.end + close.length);
+    fmtSetSel(ta, s.start - open.length, s.end - open.length);
+  } else {
+    ta.value = v.slice(0, s.start) + open + sel + close + v.slice(s.end);
+    fmtSetSel(ta, s.start + open.length, s.end + open.length);
+  }
+}
+/* Merge one style property into an existing style string (value "" drops
+   that property); returns "" when nothing is left. */
+function fmtMergeStyle(existing, prop, value) {
+  const kept = [];
+  String(existing || "").split(";").forEach(d => {
+    const i = d.indexOf(":");
+    if (i <= 0) return;
+    const p = d.slice(0, i).trim().toLowerCase();
+    const val = d.slice(i + 1).trim();
+    if (p === prop || !p || !val) return;
+    kept.push(p + ": " + val);
+  });
+  const clean = sanitizeFmtStyle(kept.join("; "));
+  const parts = clean ? [clean] : [];
+  if (value) parts.push(prop + ": " + value);
+  return parts.join("; ");
+}
+/* Wrap the selection in <tag style="prop: value">…</tag> (tag "span" or
+   "mark"). Toggles: when the selection is already that tag, the property
+   is replaced — or the tag is removed entirely when the new value is "".
+   Also handles the selection sitting inside an existing tag pair. */
+function fmtWrapTag(ta, tag, prop, value) {
+  const v = ta.value, s = fmtGetSel(ta);
+  const sel = v.slice(s.start, s.end);
+  const fullRe = new RegExp("^<" + tag + '(?: style="([^"]*)")?>([\\s\\S]*)</' + tag + ">$");
+  const fm = sel.match(fullRe);
+  if (fm) {
+    const merged = fmtMergeStyle(fm[1] || "", prop, value);
+    const next = merged ? "<" + tag + ' style="' + merged + '">' + fm[2] + "</" + tag + ">" : fm[2];
+    ta.value = v.slice(0, s.start) + next + v.slice(s.end);
+    fmtSetSel(ta, s.start, s.start + next.length);
+    return true;
+  }
+  const before = v.slice(0, s.start), after = v.slice(s.end);
+  const openRe = new RegExp("<" + tag + '(?: style="([^"]*)")?>$');
+  const om = before.match(openRe);
+  if (om && after.indexOf("</" + tag + ">") === 0) {
+    const merged = fmtMergeStyle(om[1] || "", prop, value);
+    const newOpen = merged ? "<" + tag + ' style="' + merged + '">' : "";
+    const closeLen = ("</" + tag + ">").length;
+    const newBefore = before.slice(0, before.length - om[0].length) + newOpen;
+    const newAfter = merged ? after : after.slice(closeLen);
+    ta.value = newBefore + sel + newAfter;
+    fmtSetSel(ta, newBefore.length, newBefore.length + sel.length);
+    return true;
+  }
+  if (!value) return false;
+  const open = "<" + tag + ' style="' + prop + ": " + value + '">';
+  if (s.start === s.end) {
+    ta.value = v.slice(0, s.start) + open + "</" + tag + ">" + v.slice(s.end);
+    fmtSetSel(ta, s.start + open.length, s.start + open.length);
+  } else {
+    ta.value = v.slice(0, s.start) + open + sel + "</" + tag + ">" + v.slice(s.end);
+    fmtSetSel(ta, s.start + open.length, s.end + open.length);
+  }
+  return true;
+}
+/* Toggle a line prefix (- bullet, 1. numbered, # heading) on every line
+   the selection touches. Numbered lines are re-numbered 1..n on apply. */
+function fmtToggleLines(ta, mode) {
+  const v = ta.value, s = fmtGetSel(ta);
+  const lineStart = v.lastIndexOf("\n", s.start - 1) + 1;
+  let lineEnd = v.indexOf("\n", s.end);
+  if (lineEnd < 0) lineEnd = v.length;
+  const lines = v.slice(lineStart, lineEnd).split("\n");
+  const isBullet = l => /^(- |\* )/.test(l);
+  const isNumbered = l => /^\d+\. /.test(l);
+  const isHeading = l => /^# /.test(l);
+  let out;
+  if (mode === "bullet") {
+    out = lines.every(isBullet)
+      ? lines.map(l => l.replace(/^(- |\* )/, ""))
+      : lines.map(l => isBullet(l) ? l : "- " + l);
+  } else if (mode === "numbered") {
+    out = lines.every(isNumbered)
+      ? lines.map(l => l.replace(/^\d+\. /, ""))
+      : lines.map(l => l.replace(/^\d+\. /, "")).map((l, i) => (i + 1) + ". " + l);
+  } else { // heading
+    out = lines.every(isHeading)
+      ? lines.map(l => l.replace(/^# /, ""))
+      : lines.map(l => isHeading(l) ? l : "# " + l);
+  }
+  const joined = out.join("\n");
+  ta.value = v.slice(0, lineStart) + joined + v.slice(lineEnd);
+  fmtSetSel(ta, lineStart, lineStart + joined.length);
+}
+/* Link: [selected text](url) — the URL part is left selected so he types
+   over it. A bare URL as the selection becomes the link target. */
+function fmtInsertLink(ta) {
+  const v = ta.value, s = fmtGetSel(ta);
+  const sel = v.slice(s.start, s.end);
+  const url = "https://example.com";
+  if (!sel) {
+    const ins = "[link text](" + url + ")";
+    ta.value = v.slice(0, s.start) + ins + v.slice(s.end);
+    fmtSetSel(ta, s.start + "[link text](".length, s.start + "[link text](".length + url.length);
+  } else if (/^https?:\/\/\S+$/.test(sel)) {
+    const ins = "[link](" + sel + ")";
+    ta.value = v.slice(0, s.start) + ins + v.slice(s.end);
+    fmtSetSel(ta, s.start + 1, s.start + 5);
+  } else {
+    const ins = "[" + sel + "](" + url + ")";
+    ta.value = v.slice(0, s.start) + ins + v.slice(s.end);
+    fmtSetSel(ta, s.start + sel.length + 2, s.start + sel.length + 2 + url.length);
+  }
+}
+/* Strip every formatting mark the toolbar can write from the selection. */
+function fmtClear(ta) {
+  const v = ta.value, s = fmtGetSel(ta);
+  if (s.start === s.end) return;
+  let sel = v.slice(s.start, s.end);
+  sel = sel.replace(/<span style="[^"]*">|<\/span>|<mark(?: style="[^"]*")?>|<\/mark>|<\/?u>/g, "");
+  sel = sel.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/~~([^~]+)~~/g, "$1").replace(/`([^`]+)`/g, "$1");
+  sel = sel.replace(/(^|[\s\(\[{])\*([^\*\n]+?)\*(?=$|[\s\)\]}.,;:!?])/g, "$1$2");
+  sel = sel.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1");
+  sel = sel.replace(/^(# |- |\* |\d+\. )/gm, "");
+  ta.value = v.slice(0, s.start) + sel + v.slice(s.end);
+  fmtSetSel(ta, s.start, s.start + sel.length);
+}
+function applyFmt(ta, action) {
+  if (action === "bold") fmtWrapInline(ta, "**", "**");
+  else if (action === "italic") fmtWrapInline(ta, "*", "*");
+  else if (action === "underline") fmtWrapInline(ta, "<u>", "</u>");
+  else if (action === "strike") fmtWrapInline(ta, "~~", "~~");
+  else if (action === "heading" || action === "bullet" || action === "numbered") fmtToggleLines(ta, action);
+  else if (action === "link") fmtInsertLink(ta);
+  else if (action === "clear") fmtClear(ta);
+}
+function applyFmtSelect(ta, kind, value) {
+  if (kind === "size") fmtWrapTag(ta, "span", "font-size", value);
+  else if (kind === "font") fmtWrapTag(ta, "span", "font-family", value);
+}
+function applyFmtSwatch(ta, group, color) {
+  if (group === "highlight") fmtWrapTag(ta, "mark", "background-color", color);
+  else if (group === "color") fmtWrapTag(ta, "span", "color", color);
+}
+/* Button active state for the current selection (best effort — the
+   textarea only knows its text, so "inside a span" is checked by the
+   tags around the selection). */
+function fmtUpdateState(ta, toolbar) {
+  if (!toolbar || !toolbar.querySelector) return;
+  const v = ta.value, s = fmtGetSel(ta);
+  const wrapped = (open, close) => s.start !== s.end && v.slice(s.start - open.length, s.start) === open && v.slice(s.end, s.end + close.length) === close;
+  const setPressed = (action, on) => {
+    const b = toolbar.querySelector('[data-fmt="' + action + '"]');
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+  };
+  setPressed("bold", wrapped("**", "**"));
+  setPressed("italic", wrapped("*", "*"));
+  setPressed("underline", wrapped("<u>", "</u>"));
+  setPressed("strike", wrapped("~~", "~~"));
+  const ls = v.lastIndexOf("\n", s.start - 1) + 1;
+  const le = v.indexOf("\n", ls);
+  const line = v.slice(ls, le < 0 ? v.length : le);
+  setPressed("bullet", /^(- |\* )/.test(line));
+  setPressed("numbered", /^\d+\. /.test(line));
+  setPressed("heading", /^# /.test(line));
+  const enclosingStyle = tag => {
+    const before = v.slice(0, s.start), after = v.slice(s.end);
+    const m = before.match(new RegExp("<" + tag + '(?: style="([^"]*)")?>([^<>]*)$'));
+    if (!m || after.indexOf("</" + tag + ">") !== 0) return null;
+    return m[1] || "";
+  };
+  const spanStyle = enclosingStyle("span");
+  const markStyle = enclosingStyle("mark");
+  const pick = (style, prop) => {
+    if (style == null) return null;
+    const m = style.match(new RegExp(prop + ":\\s*([^;]+)"));
+    return m ? m[1].trim() : null;
+  };
+  const setSelect = (kind, val) => {
+    const sel = toolbar.querySelector('[data-fmt-select="' + kind + '"]');
+    if (sel) sel.value = val == null ? "" : val;
+  };
+  setSelect("size", pick(spanStyle, "font-size"));
+  setSelect("font", pick(spanStyle, "font-family"));
+}
+function initFmtToolbars() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  document.querySelectorAll(".fmt-toolbar").forEach(toolbar => {
+    const ta = document.getElementById(toolbar.getAttribute("data-fmt-for"));
+    if (!ta) return;
+    ["select", "keyup", "click", "blur"].forEach(ev =>
+      ta.addEventListener(ev, () => { fmtSaveSel(ta); fmtUpdateState(ta, toolbar); }));
+    ta.addEventListener("keydown", e => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = (e.key || "").toLowerCase();
+      if (k === "b" || k === "i" || k === "u") {
+        e.preventDefault();
+        applyFmt(ta, k === "b" ? "bold" : k === "i" ? "italic" : "underline");
+        fmtUpdateState(ta, toolbar);
+      }
+    });
+    toolbar.addEventListener("mousedown", e => {
+      if (e.target && e.target.closest && e.target.closest("button")) e.preventDefault();
+    });
+    toolbar.addEventListener("click", e => {
+      const btn = e.target && e.target.closest ? e.target.closest("[data-fmt]") : null;
+      if (btn) { fmtRestoreSel(ta); applyFmt(ta, btn.getAttribute("data-fmt")); fmtUpdateState(ta, toolbar); return; }
+      const sw = e.target && e.target.closest ? e.target.closest("[data-fmt-color]") : null;
+      if (sw) {
+        const groupEl = sw.closest("[data-fmt-swatches]");
+        fmtRestoreSel(ta);
+        applyFmtSwatch(ta, groupEl ? groupEl.getAttribute("data-fmt-swatches") : "", sw.getAttribute("data-fmt-color") || "");
+        fmtUpdateState(ta, toolbar);
+      }
+    });
+    toolbar.addEventListener("change", e => {
+      const sel = e.target && e.target.closest ? e.target.closest("[data-fmt-select]") : null;
+      if (!sel) return;
+      fmtRestoreSel(ta);
+      applyFmtSelect(ta, sel.getAttribute("data-fmt-select"), sel.value);
+      fmtUpdateState(ta, toolbar);
+    });
+  });
+}
+
 /* ---------------- image lightbox (tap an image to view it larger) ---------------- */
 function openLightbox(src, alt) {
   const lb = $("imgLightbox");
@@ -1890,7 +2243,7 @@ function renderNotesList() {
   const list = $("notesList");
   if (!list) return;
   list.innerHTML = latestNotes().slice(0, 10).map(note =>
-    "<li><strong>" + esc(note.title) + "</strong><br>" + esc(note.content) +
+    "<li><strong>" + esc(note.title) + "</strong><br>" + esc(stripFmt(note.content)) +
     "<br><small>" + esc(note.category || "General") + " &bull; " + esc(new Date(note.created_at).toLocaleString()) + "</small></li>"
   ).join("");
 }
@@ -2897,6 +3250,8 @@ function startApp() {
   // Quick capture (home page only)
   on("quickCaptureForm", "submit", quickCapture);
   on("qcDraftBtn", "click", quickCaptureDraft);
+  // Word-like formatting toolbars above the body textareas (editor + quick capture)
+  initFmtToolbars();
   on("qcClearBtn", "click", () => {
     $("qcTitle").value = ""; $("qcBody").value = ""; $("qcStatus").textContent = ""; $("qcStatus").classList.remove("error");
   });

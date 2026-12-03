@@ -234,7 +234,7 @@ html[data-theme="glass"] {
   --speed: 0.35s;
 }
 html[data-theme="glass"] body { background-image: linear-gradient(135deg, #141e30 0%, #243b55 45%, #3a1c71 100%); }
-html[data-theme="glass"] .card, html[data-theme="glass"] .hero-card, html[data-theme="glass"] .terminal-panel, html[data-theme="glass"] .terminal, html[data-theme="glass"] .capture-box, html[data-theme="glass"] .post-card, html[data-theme="glass"] .topic-card, html[data-theme="glass"] .topics-detail, html[data-theme="glass"] .topics-new-form, html[data-theme="glass"] .lock-box, html[data-theme="glass"] .reader, html[data-theme="glass"] .task-column, html[data-theme="glass"] .editor, html[data-theme="glass"] .lab-info, html[data-theme="glass"] .next-up { backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+html[data-theme="glass"] .card, html[data-theme="glass"] .hero-card, html[data-theme="glass"] .terminal-panel, html[data-theme="glass"] .terminal, html[data-theme="glass"] .capture-box, html[data-theme="glass"] .post-card, html[data-theme="glass"] .topic-card, html[data-theme="glass"] .topics-detail, html[data-theme="glass"] .topics-new-form, html[data-theme="glass"] .lock-box, html[data-theme="glass"] .reader, html[data-theme="glass"] .task-column, html[data-theme="glass"] .editor, html[data-theme="glass"] .fmt-toolbar, html[data-theme="glass"] .lab-info, html[data-theme="glass"] .next-up { backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
 
 /* ---------- Material: Google Material 3 — tonal surfaces, elevation ---------- */
 html[data-theme="material"] {
@@ -343,7 +343,7 @@ html[data-theme="brutalist"] {
 html[data-theme="brutalist"] h1, html[data-theme="brutalist"] h2, html[data-theme="brutalist"] h3, html[data-theme="brutalist"] .logo { text-transform: uppercase; }
 html[data-theme="brutalist"] .hero h1, html[data-theme="brutalist"] .section h2, html[data-theme="brutalist"] .prompt, html[data-theme="brutalist"] .logo-glyph, html[data-theme="brutalist"] .stat strong, html[data-theme="brutalist"] .card h2, html[data-theme="brutalist"] .reader h3, html[data-theme="brutalist"] .cursor, html[data-theme="brutalist"] .dot-live, html[data-theme="brutalist"] .nav-links a:hover { text-shadow: none; }
 html[data-theme="brutalist"] .nav-links a, html[data-theme="brutalist"] .badge { border-radius: 0; }
-html[data-theme="brutalist"] .btn, html[data-theme="brutalist"] .card, html[data-theme="brutalist"] .grid div, html[data-theme="brutalist"] .grid a, html[data-theme="brutalist"] .tab, html[data-theme="brutalist"] input, html[data-theme="brutalist"] select, html[data-theme="brutalist"] textarea, html[data-theme="brutalist"] .capture-box, html[data-theme="brutalist"] .post-card, html[data-theme="brutalist"] .topic-card, html[data-theme="brutalist"] .topics-table, html[data-theme="brutalist"] .topics-detail, html[data-theme="brutalist"] .topics-new-form, html[data-theme="brutalist"] .task-column, html[data-theme="brutalist"] .lock-box, html[data-theme="brutalist"] .hero-card, html[data-theme="brutalist"] .terminal-panel, html[data-theme="brutalist"] .terminal, html[data-theme="brutalist"] .reader, html[data-theme="brutalist"] details.note-section, html[data-theme="brutalist"] .editor, html[data-theme="brutalist"] .next-up { border-width: 3px; }
+html[data-theme="brutalist"] .btn, html[data-theme="brutalist"] .card, html[data-theme="brutalist"] .grid div, html[data-theme="brutalist"] .grid a, html[data-theme="brutalist"] .tab, html[data-theme="brutalist"] input, html[data-theme="brutalist"] select, html[data-theme="brutalist"] textarea, html[data-theme="brutalist"] .capture-box, html[data-theme="brutalist"] .post-card, html[data-theme="brutalist"] .topic-card, html[data-theme="brutalist"] .topics-table, html[data-theme="brutalist"] .topics-detail, html[data-theme="brutalist"] .topics-new-form, html[data-theme="brutalist"] .task-column, html[data-theme="brutalist"] .lock-box, html[data-theme="brutalist"] .hero-card, html[data-theme="brutalist"] .terminal-panel, html[data-theme="brutalist"] .terminal, html[data-theme="brutalist"] .reader, html[data-theme="brutalist"] details.note-section, html[data-theme="brutalist"] .editor, html[data-theme="brutalist"] .fmt-toolbar, html[data-theme="brutalist"] .fmt-btn, html[data-theme="brutalist"] .fmt-select, html[data-theme="brutalist"] .next-up { border-width: 3px; }
 html[data-theme="brutalist"] .primary, html[data-theme="brutalist"] .tab.active, html[data-theme="brutalist"] .btn:hover, html[data-theme="brutalist"] .card:hover, html[data-theme="brutalist"] .post-card:hover, html[data-theme="brutalist"] .grid div:hover, html[data-theme="brutalist"] .grid a:hover, html[data-theme="brutalist"] .hero-card, html[data-theme="brutalist"] .terminal-panel, html[data-theme="brutalist"] .terminal { box-shadow: var(--shadow); }
 
 /* ---------- Cyberpunk: hot pink + cyan neon, chrome gradients ---------- */
@@ -809,8 +809,18 @@ a.tab, .grid a { text-decoration: none; }
 .reader-body h4 { margin: 22px 0 8px; font-size: 19px; color: var(--cyan); }
 .reader-body p { margin: 10px 0; color: var(--ink); }
 .reader-body ul { margin: 10px 0 10px 22px; }
+.reader-body ol { margin: 10px 0 10px 22px; }
 .reader-body li { margin: 5px 0; }
 .reader-body li::marker { color: var(--green); }
+/* Formatting written by the toolbar, rendered in the detail view. mark
+   uses the theme amber so the highlight reads on every theme; code gets
+   the panel treatment. */
+.reader-body strong { font-weight: 800; }
+.reader-body em { font-style: italic; }
+.reader-body u { text-decoration: underline; text-underline-offset: 2px; }
+.reader-body del { text-decoration: line-through; opacity: 0.75; }
+.reader-body mark { background: var(--amber); color: var(--on-green); padding: 0 2px; border-radius: 2px; }
+.reader-body code { font-family: var(--mono); background: var(--panel2); border: var(--border-w) solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 0.92em; }
 .reader-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 26px; padding-top: 18px; border-top: 1px dashed var(--line); }
 
 /* ---------- Forms ---------- */
@@ -1009,6 +1019,52 @@ details.note-section summary:hover { color: var(--green-soft); }
 
 /* ================= NEW: editor tools (sections / images / links) ================= */
 .editor-toolbar { display: flex; gap: 10px; flex-wrap: wrap; margin: 4px 0 14px; }
+/* Formatting toolbar (Word-like) above the body textareas. Everything is
+   theme tokens — radius, border width, panel and accent colours all come
+   from the active theme, so it reads as native in Hacker and in Candy
+   alike: chunky and square in Brutalist, frosted in Glass (see the theme
+   overrides below). Buttons are 38px+ for tap-friendly mobile use. */
+.fmt-toolbar {
+  display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
+  background: var(--panel); border: var(--border-w) solid var(--line);
+  border-radius: var(--radius); padding: 6px; margin: 2px 0 8px;
+}
+.fmt-group { display: flex; align-items: center; gap: 4px; padding-right: 8px; margin-right: 2px; border-right: var(--border-w) solid var(--line); }
+.fmt-group:last-child { border-right: 0; padding-right: 0; margin-right: 0; }
+.fmt-btn {
+  min-width: 38px; min-height: 38px; padding: 0 8px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  background: transparent; color: var(--ink); border: var(--border-w) solid transparent;
+  border-radius: var(--btn-radius); font-family: var(--font-body); font-size: 14px; cursor: pointer;
+  transition: background var(--speed) var(--ease), border-color var(--speed) var(--ease), color var(--speed) var(--ease);
+}
+.fmt-btn:hover { background: var(--panel2); border-color: var(--line); }
+.fmt-btn[aria-pressed="true"] { background: var(--green); color: var(--on-green); border-color: var(--green); }
+.fmt-btn.fmt-clear { font-size: 13px; }
+.fmt-label { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: 0.04em; }
+.fmt-select {
+  min-height: 38px; max-width: 112px; padding: 0 6px;
+  font-family: var(--font-body); font-size: 13px;
+  background: var(--input-bg); color: var(--ink);
+  border: var(--border-w) solid var(--line); border-radius: var(--btn-radius);
+}
+.fmt-swatches { display: inline-flex; align-items: center; gap: 5px; }
+.fmt-swatch {
+  width: 26px; height: 26px; min-width: 26px; padding: 0; cursor: pointer;
+  border-radius: 50%; border: var(--border-w) solid var(--line-bright); background: var(--sw);
+  transition: transform var(--speed) var(--ease);
+}
+.fmt-swatch:hover { transform: scale(1.15); }
+.fmt-swatch-none {
+  width: auto; height: 26px; padding: 0 7px; border-radius: var(--btn-radius);
+  background: transparent; color: var(--muted); font-size: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+@media (max-width: 640px) {
+  .fmt-btn { min-width: 40px; min-height: 40px; }
+  .fmt-toolbar { gap: 8px; padding: 8px; }
+  .fmt-select { max-width: 96px; }
+}
 .editor-panel {
   background: var(--panel2); border: 1px dashed var(--line-bright); border-radius: var(--radius);
   padding: 18px; margin-bottom: 16px;
