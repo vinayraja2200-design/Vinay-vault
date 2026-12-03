@@ -119,6 +119,29 @@ function categoryPageUrl(c) {
   return pageUrl("topics.html");
 }
 const THEME_KEY = "vv_theme";
+/* Ten design languages, not palette swaps: each theme redefines the
+   design tokens in style.css (fonts, radii, shadows, borders, motion)
+   plus its colours. Hacker is the :root default. Stored values migrate:
+   "dark" -> "hacker", "light" -> "vintage" (closest to the old paper
+   light); anything unknown falls back to "hacker". */
+const THEMES = [
+  { id: "hacker", name: "Hacker", feel: "neon terminal", dot: "#00ff41", dark: true },
+  { id: "apple", name: "Apple", feel: "minimal & spacious", dot: "#0071e3", dark: false },
+  { id: "glass", name: "Glass", feel: "frosted & floating", dot: "#7dd3fc", dark: true },
+  { id: "material", name: "Material", feel: "Google tonal clean", dot: "#6750a4", dark: false },
+  { id: "brutalist", name: "Brutalist", feel: "bold flat blocks", dot: "#ff4d00", dark: false },
+  { id: "vintage", name: "Vintage", feel: "warm paper journal", dot: "#8a5a2b", dark: false },
+  { id: "cyberpunk", name: "Cyberpunk", feel: "hot pink neon", dot: "#ff2a6d", dark: true },
+  { id: "nordic", name: "Nordic", feel: "pale & airy calm", dot: "#5e81ac", dark: false },
+  { id: "luxe", name: "Luxe", feel: "dark gold elegance", dot: "#d4af37", dark: true },
+  { id: "candy", name: "Candy", feel: "playful bubbly pastel", dot: "#ff6b9d", dark: false },
+];
+function normalizeTheme(v) {
+  if (v === "dark") return "hacker";
+  if (v === "light") return "vintage";
+  return THEMES.some(t => t.id === v) ? v : "hacker";
+}
+function themeMeta(id) { return THEMES.find(t => t.id === id) || THEMES[0]; }
 
 const DRAFTS_KEY = "vv_drafts";
 const TASKS_KEY = "vv_tasks";
@@ -1925,15 +1948,14 @@ function startMatrixRain() {
   const draw = ts => {
     if (ts - last > 66) { // ~15 fps — light on CPU
       last = ts;
-      // Rain colours follow the theme: bright green on the dark theme,
-      // deeper green on the light theme (the hero background is light there).
-      const dark = currentTheme() === "dark";
-      ctx.fillStyle = dark ? "rgba(2, 5, 3, 0.14)" : "rgba(238, 244, 236, 0.16)";
+      // Rain colours follow the active theme (RAIN cache, refreshed on
+      // every theme change from the CSS variables).
+      ctx.fillStyle = RAIN.fade;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.font = "15px monospace";
       for (let i = 0; i < drops.length; i++) {
         const ch = chars[Math.floor(Math.random() * chars.length)];
-        ctx.fillStyle = Math.random() > 0.975 ? (dark ? "#7dffa0" : "#0a7d2c") : (dark ? "#00c832" : "#2e9e4a");
+        ctx.fillStyle = Math.random() > 0.975 ? RAIN.bright : RAIN.dim;
         ctx.fillText(ch, i * 18, drops[i] * 18);
         if (drops[i] * 18 > canvas.height && Math.random() > 0.98) drops[i] = 0;
         drops[i]++;
@@ -1969,6 +1991,7 @@ const PALETTE_COMMANDS = [
   { tag: "new", label: "New Image — upload a lab photo", run: () => window.open(imageNewUrl(), "_blank") },
   { tag: "export", label: "Export all notes as JSON", run: exportNotesJSON },
   { tag: "export", label: "Export all notes as Markdown", run: exportNotesMD },
+  ...THEMES.map(t => ({ tag: "theme", label: "Switch theme: " + t.name + " — " + t.feel, run: () => applyTheme(t.id) })),
   { tag: "filter", label: "Show all notes", run: () => window.open(pageUrl("notes.html"), "_blank") }
 ];
 function scrollToId(id) {
@@ -2065,37 +2088,114 @@ function renderPaletteKeepSelection() {
    renderMapsList() / initMapCanvas() / openMap() / saveMap() are plain
    globals defined there. */
 
-/* ---------------- theme (dark hacker default / light professional) ----------------
+/* ---------------- themes (10 design languages, Hacker default) ----------------
    Choice persists in localStorage ("vv_theme") and is applied before first
-   paint by the tiny inline script in <head>, so there is no dark/light
-   flash on load. The toggle flips html[data-theme]; every colour on the
-   site comes from CSS variables in style.css, so notes, detail views,
-   maps, Images, lightbox, palette, Trash, Tasks and stats all follow it.
-   Default is the dark hacker theme. */
+   paint by the tiny inline script in <head>, so there is no flash on load.
+   Hacker is the :root default, so it needs no data-theme attribute.
+   Switching cross-fades all colours over ~450ms: applyTheme() adds a
+   .theme-switching class to <html> and removes it after the fade, so the
+   transition never fights the site's other animations. The picker lives
+   in the shared nav (button + dropdown); palette entries switch too. */
 function currentTheme() {
-  return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  const a = document.documentElement.getAttribute("data-theme");
+  return normalizeTheme(a || "hacker");
 }
-function applyTheme(theme) {
-  const t = theme === "light" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", t);
-  try { localStorage.setItem(THEME_KEY, t); } catch (e) { /* private mode — choice just won't stick */ }
-  const btn = $("themeToggleBtn");
-  if (btn) {
-    const toLight = t === "dark";
-    btn.textContent = toLight ? "☀ LIGHT" : "☾ DARK";
-    btn.setAttribute("aria-label", toLight ? "Switch to light theme" : "Switch to dark theme");
-    btn.title = toLight ? "Switch to light theme" : "Switch to dark theme";
+function applyTheme(theme, opts) {
+  const name = normalizeTheme(theme);
+  const animate = !(opts && opts.animate === false);
+  const reduced = typeof window !== "undefined" && window.matchMedia
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const html = document.documentElement;
+  if (animate && !reduced && name !== currentTheme()) {
+    html.classList.add("theme-switching");
+    setTimeout(() => html.classList.remove("theme-switching"), 520);
   }
+  if (name === "hacker") html.removeAttribute("data-theme");
+  else html.setAttribute("data-theme", name);
+  try { localStorage.setItem(THEME_KEY, name); } catch (e) { /* private mode — choice just won't stick */ }
+  refreshRainColors();
+  updateThemeButton();
+  return name;
+}
+function updateThemeButton() {
+  const meta = themeMeta(currentTheme());
+  const dot = $("themeDot"); if (dot) dot.style.background = meta.dot;
+  const nm = $("themeName"); if (nm) nm.textContent = meta.name;
+  const btn = $("themeBtn");
+  if (btn) {
+    btn.setAttribute("aria-label", "Switch theme (current: " + meta.name + ")");
+    btn.title = "Switch theme (current: " + meta.name + ")";
+  }
+  if (typeof document.querySelectorAll === "function") {
+    document.querySelectorAll("#themeMenu .theme-row").forEach(row => {
+      const on = row.dataset.theme === meta.id;
+      row.classList.toggle("active", on);
+      row.setAttribute("aria-selected", on ? "true" : "false");
+    });
+  }
+}
+function buildThemeMenu() {
+  const menu = $("themeMenu"); if (!menu) return;
+  menu.innerHTML = THEMES.map(t =>
+    '<button type="button" class="theme-row" role="option" data-theme="' + t.id + '" aria-selected="false">' +
+    '<span class="theme-dot" style="background:' + t.dot + '"></span>' +
+    '<span class="theme-row-name">' + esc(t.name) + '</span>' +
+    '<span class="theme-row-feel">' + esc(t.feel) + '</span>' +
+    '<span class="theme-check" aria-hidden="true">✓</span></button>'
+  ).join("");
+  menu.querySelectorAll(".theme-row").forEach(row => row.addEventListener("click", () => {
+    applyTheme(row.dataset.theme);
+    closeThemeMenu();
+    logActivity("[>] theme: " + themeMeta(row.dataset.theme).name);
+  }));
+}
+function closeThemeMenu() {
+  const menu = $("themeMenu"); if (menu) menu.hidden = true;
+  const btn = $("themeBtn"); if (btn) btn.setAttribute("aria-expanded", "false");
 }
 function initTheme() {
   let saved = null;
   try { saved = localStorage.getItem(THEME_KEY); } catch (e) { saved = null; }
-  applyTheme(saved === "light" ? "light" : "dark");
-  const btn = $("themeToggleBtn");
-  if (btn) btn.addEventListener("click", () => {
-    applyTheme(currentTheme() === "dark" ? "light" : "dark");
-    logActivity("[>] theme: " + currentTheme() + " mode");
+  applyTheme(saved, { animate: false });
+  buildThemeMenu();
+  updateThemeButton();
+  const btn = $("themeBtn");
+  if (btn) btn.addEventListener("click", e => {
+    e.stopPropagation();
+    const menu = $("themeMenu"); if (!menu) return;
+    const open = menu.hidden;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
   });
+  document.addEventListener("click", e => {
+    const picker = $("themePicker");
+    if (picker && picker.contains && !picker.contains(e.target)) closeThemeMenu();
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") closeThemeMenu(); });
+}
+/* Matrix rain colours follow the active theme (read from the CSS
+   variables, so pink rain in Cyberpunk, blue in Apple, gold in Luxe…).
+   Cached on every theme change; guarded for environments with no CSS. */
+let RAIN = { fade: "rgba(2, 5, 3, 0.14)", dim: "#00c832", bright: "#7dffa0" };
+function cssVar(name) {
+  try { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); } catch (e) { return ""; }
+}
+function hexToRgb(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec((hex || "").trim()) || /^#([0-9a-f]{3})$/i.exec((hex || "").trim());
+  if (!m) return null;
+  let v = m[1];
+  if (v.length === 3) v = v.split("").map(c => c + c).join("");
+  const n = parseInt(v, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+function refreshRainColors() {
+  if (typeof getComputedStyle !== "function") return; /* vm harness has no CSS */
+  const bg = hexToRgb(cssVar("--bg")) || [2, 5, 3];
+  RAIN = {
+    fade: "rgba(" + bg.join(", ") + ", 0.14)",
+    dim: cssVar("--green-dim") || "#00c832",
+    bright: cssVar("--green-soft") || "#7dffa0",
+  };
 }
 
 /* ================= LOCK + MICROSOFT AUTHENTICATOR MFA =================

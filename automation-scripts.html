@@ -9,9 +9,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
 <script>
-/* Apply the saved theme before first paint — no dark/light flash on load.
-   Choice lives in localStorage under "vv_theme"; default is dark. */
-try { var _vvTheme = localStorage.getItem("vv_theme"); if (_vvTheme === "light" || _vvTheme === "dark") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay dark */ }
+/* Apply the saved theme before first paint — no flash on load.
+   Choice lives in localStorage under "vv_theme". Ten themes; "dark" and
+   "light" from the old two-theme days migrate to "hacker" and "vintage".
+   Hacker is the :root default, so it needs no data-theme attribute. */
+try { var _vvTheme = localStorage.getItem("vv_theme"); var _vvMap = { dark: "hacker", light: "vintage" }; if (_vvMap[_vvTheme]) _vvTheme = _vvMap[_vvTheme]; var _vvOK = ["hacker", "apple", "glass", "material", "brutalist", "vintage", "cyberpunk", "nordic", "luxe", "candy"]; if (_vvOK.indexOf(_vvTheme) >= 0 && _vvTheme !== "hacker") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay on Hacker */ }
 </script>
 <script>
 /* Skip the lock overlay's first paint when a valid 1-hour session exists
@@ -45,7 +47,10 @@ try {
     <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
   </nav>
   <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
-  <button type="button" class="btn ghost small theme-toggle-btn" id="themeToggleBtn" title="Switch to light theme" aria-label="Switch to light theme">☀ LIGHT</button>
+  <div class="theme-picker" id="themePicker">
+    <button type="button" class="btn ghost small theme-btn" id="themeBtn" aria-haspopup="listbox" aria-expanded="false" title="Switch theme"><span class="theme-dot" id="themeDot"></span><span id="themeName">Hacker</span><span aria-hidden="true">▾</span></button>
+    <div class="theme-menu" id="themeMenu" role="listbox" aria-label="Themes" hidden></div>
+  </div>
   <button type="button" class="btn ghost small lock-now-btn" id="lockNowBtn" title="Lock the vault now">🔒 LOCK</button>
 </header>
 
