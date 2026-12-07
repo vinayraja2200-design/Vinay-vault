@@ -59,6 +59,11 @@
   --radius-lg: 12px;
   --radius-xl: 14px;
   --btn-radius: 8px;
+  /* Text-entry fields (inputs, textareas, selects) use --field-radius, never
+     --btn-radius: in Apple/Material/Candy --btn-radius is 999px (pill buttons
+     on purpose) and that turned text boxes into giant capsules. 8px keeps
+     them regular rectangles with slightly rounded corners in every theme. */
+  --field-radius: 8px;
   --tab-radius: 999px;
   --border-w: 1px;
   --shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
@@ -332,6 +337,7 @@ html[data-theme="brutalist"] {
   --radius-lg: 0;
   --radius-xl: 0;
   --btn-radius: 0;
+  --field-radius: 0;
   --tab-radius: 0;
   --border-w: 3px;
   --shadow: 5px 5px 0 #111111;
@@ -824,8 +830,8 @@ a.tab, .grid a { text-decoration: none; }
 .reader-actions { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 26px; padding-top: 18px; border-top: 1px dashed var(--line); }
 
 /* ---------- Forms ---------- */
-input[type="text"], input[type="search"], input[type="date"], select, textarea {
-  width: 100%; padding: 12px 14px; border-radius: var(--btn-radius);
+input[type="text"], input[type="search"], input[type="date"], input[type="url"], input[type="password"], select, textarea {
+  width: 100%; padding: 12px 14px; border-radius: var(--field-radius);
   border: var(--border-w) solid var(--line-bright); font-size: 15px; background: var(--input-bg); color: var(--ink); margin-bottom: 14px;
 }
 input::placeholder, textarea::placeholder { color: var(--faint); }
@@ -1342,7 +1348,7 @@ body.vv-task-new #taskNewBtn { display: none; }
   display: block; font-weight: 700; color: var(--green-soft); font-size: 13px; margin-bottom: 6px;
 }
 .lock-box input[type="text"], .lock-box input[type="password"] {
-  width: 100%; padding: 12px 14px; border-radius: var(--btn-radius);
+  width: 100%; padding: 12px 14px; border-radius: var(--field-radius);
   border: var(--border-w) solid var(--line-bright); font-size: 15px; background: var(--input-bg); color: var(--ink); margin-bottom: 14px;
 }
 .lock-box input:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 1px var(--green), 0 0 16px rgba(var(--accent-rgb),0.25); }
