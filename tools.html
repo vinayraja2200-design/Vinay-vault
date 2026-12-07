@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Lab Tools — Vinay Vault</title>
+<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, network maps, stored in Supabase." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script>
+/* Apply the saved theme before first paint — no flash on load.
+   Choice lives in localStorage under "vv_theme". Ten themes; "dark" and
+   "light" from the old two-theme days migrate to "hacker" and "vintage".
+   Hacker is the :root default, so it needs no data-theme attribute. */
+try { var _vvTheme = localStorage.getItem("vv_theme"); var _vvMap = { dark: "hacker", light: "vintage" }; if (_vvMap[_vvTheme]) _vvTheme = _vvMap[_vvTheme]; var _vvOK = ["hacker", "apple", "glass", "material", "brutalist", "vintage", "cyberpunk", "nordic", "luxe", "candy"]; if (_vvOK.indexOf(_vvTheme) >= 0 && _vvTheme !== "hacker") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay on Hacker */ }
+</script>
+<script>
+/* Skip the lock overlay's first paint when a valid 1-hour session exists
+   or the device was remembered — the real check still runs in script.js on
+   load (initLock), so this only avoids a flash, never a bypass. */
+try {
+  var _vvSkipLock = false;
+  try { var _vvSes = JSON.parse(localStorage.getItem("vv_session_v1") || "null"); _vvSkipLock = !!(_vvSes && _vvSes.exp && Date.now() < _vvSes.exp); } catch (e3) {}
+  if (!_vvSkipLock) {
+    try { var _vvRem = JSON.parse(localStorage.getItem("vv_remember_v1") || "null"); _vvSkipLock = !!(_vvRem && _vvRem.exp && Date.now() < _vvRem.exp); } catch (e2) {}
+  }
+  if (_vvSkipLock) document.documentElement.setAttribute("data-lock", "skip");
+} catch (e) { /* private mode — show the lock */ }
+</script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body data-page="tools">
+<!-- CRT scanlines + vignette overlay -->
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="navbar">
+  <div class="logo"><span class="logo-glyph">[&gt;_]</span> VINAY<span class="logo-accent">_VAULT</span><span class="cursor" aria-hidden="true">&#9608;</span></div>
+  <nav class="nav-links" aria-label="Main navigation">
+    <a href="index.html" target="_blank" rel="noopener">~/home</a>
+    <a href="notes.html" target="_blank" rel="noopener">~/notes</a>
+    <a href="topics.html" target="_blank" rel="noopener">~/topics</a>
+    <a href="maps.html" target="_blank" rel="noopener">~/network-maps</a>
+    <a href="images.html" target="_blank" rel="noopener">~/images</a>
+    <a href="tasks.html" target="_blank" rel="noopener">~/tasks</a>
+    <a href="tools.html" target="_blank" rel="noopener">~/lab-tools</a>
+    <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
+    <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
+  </nav>
+  <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
+  <div class="theme-picker" id="themePicker">
+    <button type="button" class="btn ghost small theme-btn" id="themeBtn" aria-haspopup="listbox" aria-expanded="false" title="Switch theme"><span class="theme-dot" id="themeDot"></span><span id="themeName">Hacker</span><span aria-hidden="true">▾</span></button>
+    <div class="theme-menu" id="themeMenu" role="listbox" aria-label="Themes" hidden></div>
+  </div>
+  <button type="button" class="btn ghost small lock-now-btn" id="lockNowBtn" title="Lock the vault now">🔒 LOCK</button>
+</header>
+
+<p class="back-home"><a href="index.html" target="_blank" rel="noopener">&larr; Home — VINAY_VAULT</a></p>
+
+<!-- ======================= LAB TOOLS ======================= -->
+<section class="section tools-section" id="tools">
+  <h2><span class="prompt">&gt;_</span> LAB TOOLS <span class="section-tag">// senior kit — runs 100% in your browser, nothing leaves the machine</span></h2>
+  <p class="section-subtitle">Subnet and VLSM planning, port lookup with nmap notes, hash identification with hashcat modes, encode/decode and JWT inspection, password and passphrase generation, an nmap command builder, and a regex tester for log and SIEM parsing. No server calls — safe to use on a live engagement.</p>
+  <div class="tools-grid">
+
+    <article class="tool-panel" id="tool-subnet">
+      <h3>Subnet calculator</h3>
+      <p class="hint">IPv4: network, broadcast, usable range, wildcard mask, class. Enter a CIDR prefix, or a netmask instead.</p>
+      <div class="form-row"><label for="subnetIp">IP address</label><input id="subnetIp" type="text" inputmode="numeric" placeholder="192.168.1.10" autocomplete="off"></div>
+      <div class="form-row two-col">
+        <div><label for="subnetPrefix">CIDR prefix</label><input id="subnetPrefix" type="number" min="0" max="32" value="24"></div>
+        <div><label for="subnetMask">…or netmask</label><input id="subnetMask" type="text" inputmode="numeric" placeholder="255.255.255.0" autocomplete="off"></div>
+      </div>
+      <button type="button" class="btn primary" id="subnetCalcBtn">Calculate</button>
+      <p class="form-status error" id="subnetErr"></p>
+      <div class="tool-result" id="subnetResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="subnetResult">⧉ Copy result</button>
+    </article>
+
+    <article class="tool-panel" id="tool-vlsm">
+      <h3>VLSM planner</h3>
+      <p class="hint">Carve one network into subnets sized to each host count — largest first, so nothing is wasted.</p>
+      <div class="form-row"><label for="vlsmBase">Base network (CIDR)</label><input id="vlsmBase" type="text" placeholder="192.168.0.0/24" autocomplete="off"></div>
+      <div class="form-row"><label for="vlsmNeeds">Hosts needed per subnet (comma-separated)</label><input id="vlsmNeeds" type="text" placeholder="100, 50, 25, 10" autocomplete="off"></div>
+      <button type="button" class="btn primary" id="vlsmCalcBtn">Plan subnets</button>
+      <p class="form-status error" id="vlsmErr"></p>
+      <div class="tool-result" id="vlsmResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="vlsmResult">⧉ Copy plan</button>
+    </article>
+
+    <article class="tool-panel" id="tool-supernet">
+      <h3>Supernet / CIDR aggregation</h3>
+      <p class="hint">Combine a list of networks into the smallest single supernet that covers them all — and see how much unlisted space it also covers.</p>
+      <div class="form-row"><label for="superInput">Networks, one per line</label><textarea id="superInput" rows="4" placeholder="192.168.0.0/24&#10;192.168.1.0/24" spellcheck="false"></textarea></div>
+      <button type="button" class="btn primary" id="superCalcBtn">Aggregate</button>
+      <p class="form-status error" id="superErr"></p>
+      <div class="tool-result" id="superResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="superResult">⧉ Copy result</button>
+    </article>
+
+    <article class="tool-panel" id="tool-ipv6">
+      <h3>IPv6 calculator</h3>
+      <p class="hint">Prefix to network range and total address count — a /64 alone holds over 18 quintillion addresses.</p>
+      <div class="form-row two-col">
+        <div><label for="v6Addr">IPv6 address</label><input id="v6Addr" type="text" placeholder="2001:db8:abcd:12::" autocomplete="off" spellcheck="false"></div>
+        <div><label for="v6Prefix">Prefix</label><input id="v6Prefix" type="number" min="0" max="128" value="64"></div>
+      </div>
+      <button type="button" class="btn primary" id="v6CalcBtn">Calculate</button>
+      <p class="form-status error" id="v6Err"></p>
+      <div class="tool-result" id="v6Result" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="v6Result">⧉ Copy result</button>
+    </article>
+
+    <article class="tool-panel" id="tool-ports">
+      <h3>Port lookup</h3>
+      <p class="hint">Port number or service name — with what <code>nmap -sV</code> typically reports and the script worth running.</p>
+      <div class="form-row"><label for="portQuery">Port or service</label><input id="portQuery" type="text" placeholder="22, 443, ssh, redis…" autocomplete="off"></div>
+      <button type="button" class="btn primary" id="portLookupBtn">Look up</button>
+      <div class="tool-result" id="portResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="portResult">⧉ Copy result</button>
+      <div class="form-row"><label for="portFilter">Search the common-ports list</label><input id="portFilter" type="text" placeholder="filter… e.g. sql, 3389, udp" autocomplete="off"></div>
+      <div class="tool-table-wrap"><table class="tool-table"><thead><tr><th>Port</th><th>Proto</th><th>Service</th><th>What it is</th><th>nmap -sV note</th></tr></thead><tbody id="portTableBody"></tbody></table></div>
+    </article>
+
+    <article class="tool-panel" id="tool-hash">
+      <h3>Hash identifier + generator</h3>
+      <p class="hint">Paste a hash — get the likely type and its hashcat mode number. Modes verified against hashcat's docs: 7500 is AS-REQ Pre-Auth, AS-REP is 18200. A bare 32-hex digest is ambiguous (MD5 / NTLM / LM).</p>
+      <div class="form-row"><label for="hashInput">Hash to identify</label><input id="hashInput" type="text" placeholder="098f6bcd4621d373cade4e832627b4f6 or $krb5tgs$23$…" autocomplete="off" spellcheck="false"></div>
+      <button type="button" class="btn primary" id="hashIdBtn">Identify</button>
+      <div class="tool-result" id="hashIdResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="hashIdResult">⧉ Copy result</button>
+      <div class="form-row two-col">
+        <div><label for="hashAlgo">Hash a string</label><select id="hashAlgo"><option value="MD5">MD5</option><option value="SHA-1">SHA-1</option><option value="SHA-256" selected>SHA-256</option><option value="SHA-512">SHA-512</option></select></div>
+        <div><label for="hashText">Text</label><input id="hashText" type="text" placeholder="test" autocomplete="off"></div>
+      </div>
+      <button type="button" class="btn primary" id="hashGenBtn">Hash it</button>
+      <p class="form-status error" id="hashGenErr"></p>
+      <div class="tool-result" id="hashGenResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="hashGenResult">⧉ Copy hash</button>
+    </article>
+
+    <article class="tool-panel" id="tool-encode">
+      <h3>Encode / decode + JWT decoder</h3>
+      <p class="hint">Base64, hex and URL encoding — plus a JWT inspector that pretty-prints header and payload and flags <code>alg=none</code> or weak algorithms. Decode-only: signatures are never verified here.</p>
+      <div class="form-row"><label for="encInput">Text</label><textarea id="encInput" rows="3" placeholder="text to encode or decode" spellcheck="false"></textarea></div>
+      <div class="form-row two-col">
+        <div><label for="encMode">Format</label><select id="encMode"><option value="b64" selected>Base64</option><option value="hex">Hex</option><option value="url">URL</option></select></div>
+        <div><label for="encDir">Direction</label><select id="encDir"><option value="encode" selected>Encode</option><option value="decode">Decode</option></select></div>
+      </div>
+      <button type="button" class="btn primary" id="encBtn">Convert</button>
+      <p class="form-status error" id="encErr"></p>
+      <div class="tool-result" id="encResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="encResult">⧉ Copy result</button>
+      <div class="form-row"><label for="jwtInput">JWT to decode</label><textarea id="jwtInput" rows="3" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9…" spellcheck="false"></textarea></div>
+      <button type="button" class="btn primary" id="jwtBtn">Decode JWT</button>
+      <p class="form-status error" id="jwtErr"></p>
+      <div class="tool-result" id="jwtResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="jwtResult">⧉ Copy result</button>
+    </article>
+
+    <article class="tool-panel" id="tool-password">
+      <h3>Password + passphrase generator</h3>
+      <p class="hint">Random passwords with real entropy in bits — or a Diceware-style passphrase from a built-in 512-word list (9 bits per word). Uses <code>crypto.getRandomValues</code>; nothing is stored.</p>
+      <div class="form-row"><label for="pwLen">Password length: <span id="pwLenOut">20 chars</span></label><input id="pwLen" type="range" min="8" max="64" value="20"></div>
+      <div class="tool-checks">
+        <label><input type="checkbox" id="pwLower" checked> lowercase</label>
+        <label><input type="checkbox" id="pwUpper" checked> UPPERCASE</label>
+        <label><input type="checkbox" id="pwDigits" checked> digits</label>
+        <label><input type="checkbox" id="pwSymbols" checked> symbols</label>
+        <label><input type="checkbox" id="pwNoAmbiguous"> exclude ambiguous (Il1O0)</label>
+      </div>
+      <button type="button" class="btn primary" id="pwGenBtn">Generate password</button>
+      <p class="form-status error" id="pwErr"></p>
+      <div class="tool-result" id="pwResult" aria-live="polite"></div>
+      <p class="hint" id="pwMeta"></p>
+      <button type="button" class="btn ghost small tool-copy" data-copy="pwResult">⧉ Copy password</button>
+      <div class="form-row two-col">
+        <div><label for="phraseWords">Passphrase words</label><input id="phraseWords" type="number" min="3" max="12" value="6"></div>
+        <div><label for="phraseSep">Separator</label><input id="phraseSep" type="text" value="-" maxlength="1" autocomplete="off"></div>
+      </div>
+      <button type="button" class="btn primary" id="phraseGenBtn">Generate passphrase</button>
+      <div class="tool-result" id="phraseResult" aria-live="polite"></div>
+      <p class="hint" id="phraseMeta"></p>
+      <button type="button" class="btn ghost small tool-copy" data-copy="phraseResult">⧉ Copy passphrase</button>
+    </article>
+
+    <article class="tool-panel" id="tool-nmap">
+      <h3>Nmap command builder</h3>
+      <p class="hint">Pick the scan — get the full command and a plain-words explanation of every flag. Only scan hosts you own or are authorised to test.</p>
+      <div class="form-row"><label for="nmapTarget">Target</label><input id="nmapTarget" type="text" placeholder="10.0.0.5, scanme.nmap.org, 10.0.0.0/24" autocomplete="off" spellcheck="false"></div>
+      <div class="form-row"><span class="form-label">Scan type</span>
+        <div class="tool-checks">
+          <label><input type="radio" name="nmapScan" value="syn" checked> SYN (-sS)</label>
+          <label><input type="radio" name="nmapScan" value="connect"> Connect (-sT)</label>
+          <label><input type="radio" name="nmapScan" value="udp"> UDP (-sU)</label>
+        </div>
+      </div>
+      <div class="form-row two-col">
+        <div><label for="nmapTiming">Timing template</label><select id="nmapTiming"><option value="T0">T0 — Paranoid</option><option value="T1">T1 — Sneaky</option><option value="T2">T2 — Polite</option><option value="T3" selected>T3 — Normal</option><option value="T4">T4 — Aggressive</option><option value="T5">T5 — Insane</option></select></div>
+        <div><label for="nmapPorts">Ports (blank = top 1,000)</label><input id="nmapPorts" type="text" placeholder="22,80,443" autocomplete="off"></div>
+      </div>
+      <div class="tool-checks">
+        <label><input type="checkbox" id="nmapVersion"> version detection (-sV)</label>
+        <label><input type="checkbox" id="nmapScripts"> default scripts (-sC)</label>
+        <label><input type="checkbox" id="nmapOs"> OS detection (-O)</label>
+        <label><input type="checkbox" id="nmapAggressive"> aggressive (-A)</label>
+        <label><input type="checkbox" id="nmapNoPing"> skip host discovery (-Pn)</label>
+      </div>
+      <button type="button" class="btn primary" id="nmapBuildBtn">Build command</button>
+      <p class="form-status error" id="nmapErr"></p>
+      <div class="tool-result" id="nmapResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="nmapResult">⧉ Copy command</button>
+      <div class="tool-result" id="nmapExpl" aria-live="polite"></div>
+    </article>
+
+    <article class="tool-panel" id="tool-regex">
+      <h3>Regex tester — log / SIEM parsing</h3>
+      <p class="hint">Test a pattern against sample log lines; matches are highlighted, with presets for the fields you actually grep for.</p>
+      <div class="form-row"><label for="regexPreset">Common pattern</label><select id="regexPreset"><option value="">— pick a preset, or write your own —</option></select></div>
+      <div class="form-row"><label for="regexPattern">Pattern</label><input id="regexPattern" type="text" placeholder="\b(?:\d{1,3}\.){3}\d{1,3}\b" autocomplete="off" spellcheck="false"></div>
+      <div class="tool-checks">
+        <label><input type="checkbox" id="regexFlagI"> case-insensitive (i)</label>
+        <label><input type="checkbox" id="regexFlagM"> multiline (m)</label>
+        <label><input type="checkbox" id="regexFlagS"> dot-all (s)</label>
+      </div>
+      <div class="form-row"><label for="regexSample">Sample log lines</label><textarea id="regexSample" rows="4" placeholder="2026-12-07T15:30:00Z sshd[1234]: Failed password for admin from 10.0.0.5 port 22&#10;2026-12-07T15:31:12Z firewall: ALLOW 192.168.1.10 -&gt; 8.8.8.8:53 UDP" spellcheck="false"></textarea></div>
+      <button type="button" class="btn primary" id="regexTestBtn">Test pattern</button>
+      <p class="form-status error" id="regexErr"></p>
+      <div class="tool-result" id="regexResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="regexResult">⧉ Copy result</button>
+    </article>
+
+  </div>
+  <p class="hint">All seven tools run entirely in your browser — no data is sent anywhere, and nothing is saved to the vault. Copy buttons grab the result text for your terminal or notes.</p>
+</section>
+
+<footer>
+  <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
+  <p class="footer-note">Private site — protected by Cloudflare Access. Notes and maps are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
+</footer>
+
+<!-- ======================= COMMAND PALETTE ======================= -->
+<div class="palette-overlay" id="paletteOverlay" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette-input-row"><span class="prompt">&gt;_</span><input type="text" id="paletteInput" placeholder="type a command or search the vault..." autocomplete="off" aria-label="Command palette input" /><button type="button" class="palette-close" id="paletteClose" aria-label="Close command palette">✕</button></div>
+    <ul class="palette-list" id="paletteList"></ul>
+    <p class="palette-hint">↑↓ navigate &nbsp;·&nbsp; Enter run &nbsp;·&nbsp; Esc close &nbsp;·&nbsp; commands: go, new, export, copy</p>
+  </div>
+</div>
+
+<!-- Vault lock — User ID + password, then Microsoft Authenticator 6-digit code.
+     Visible by default so the vault never flashes before script.js runs;
+     hidden by script.js once unlocked, or by the head script when this tab
+     already has a session / the device was remembered. -->
+<div class="lock-overlay" id="lockOverlay" role="dialog" aria-modal="true" aria-label="Vault lock">
+  <div class="lock-box">
+    <p class="lock-glyph" aria-hidden="true">[&gt;_]</p>
+    <h2 class="lock-title">VINAY_VAULT — LOCKED</h2>
+    <p class="lock-sub">This vault is locked. Your User ID and password, then the 6-digit code from Microsoft Authenticator, open it on any of your browsers.</p>
+
+    <!-- FIRST-RUN SETUP -->
+    <div id="lockSetup" hidden>
+      <p class="panel-title">// FIRST-TIME SETUP — CREATE YOUR LOCK</p>
+      <p class="hint">This browser hasn't been set up yet — this is first-time setup, not sign-in. Pick a User ID and password, then scan the QR code with Microsoft Authenticator. Once it's set up, the same login works on your other browsers too — only the encrypted lock is saved, never your password or authenticator secret.</p>
+      <label for="setupUserId">USER ID</label>
+      <input type="text" id="setupUserId" autocomplete="username" placeholder="e.g. vinay" maxlength="64" />
+      <label for="setupPassword">PASSWORD <span class="hint">// at least 8 characters</span></label>
+      <input type="password" id="setupPassword" autocomplete="new-password" placeholder="Choose a password" />
+      <label for="setupPassword2">CONFIRM PASSWORD</label>
+      <input type="password" id="setupPassword2" autocomplete="new-password" placeholder="Type it again" />
+      <div class="editor-actions"><button type="button" id="setupNextBtn" class="btn primary big">Create lock &amp; show QR code &rarr;</button></div>
+
+      <div id="lockEnrol" hidden>
+        <p class="panel-title">// SCAN WITH MICROSOFT AUTHENTICATOR</p>
+        <p class="hint">In the app: add an account &rarr; Other account &rarr; scan this code.</p>
+        <div class="lock-qr"><canvas id="lockQrCanvas" aria-label="QR code to add this vault to Microsoft Authenticator"></canvas></div>
+        <p class="hint">Or enter this secret manually in the app:</p>
+        <p class="lock-secret"><code id="lockSecretText"></code> <button type="button" class="btn ghost small" id="lockCopySecretBtn">Copy</button></p>
+        <label for="setupCode">6-DIGIT CODE FROM THE APP</label>
+        <input type="text" id="setupCode" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6" />
+        <div class="editor-actions"><button type="button" id="setupFinishBtn" class="btn primary big">Verify code &amp; lock the vault</button></div>
+      </div>
+      <p class="form-status" id="setupStatus" aria-live="polite"></p>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="lockLogin" hidden>
+      <div id="lockStepCreds">
+        <label for="lockUserId">USER ID</label>
+        <input type="text" id="lockUserId" autocomplete="username" placeholder="Your User ID" maxlength="64" />
+        <label for="lockPassword">PASSWORD</label>
+        <input type="password" id="lockPassword" autocomplete="current-password" placeholder="Your password" />
+        <div class="editor-actions"><button type="button" id="lockNextBtn" class="btn primary big">Next &rarr;</button></div>
+      </div>
+      <div id="lockStepCode" hidden>
+        <p class="panel-title">// MICROSOFT AUTHENTICATOR — 6-DIGIT CODE</p>
+        <div class="lock-code-row" id="lockCodeRow">
+          <input type="text" class="lock-digit" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Code digit 1" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 2" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 3" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 4" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 5" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 6" />
+        </div>
+        <label class="lock-remember"><input type="checkbox" id="lockRemember" /> Remember this device for 30 days</label>
+        <div class="editor-actions"><button type="button" id="lockVerifyBtn" class="btn primary big">Unlock vault</button></div>
+        <p><button type="button" class="link-btn" id="lockBackBtn">&larr; Back to User ID / password</button></p>
+      </div>
+      <p class="form-status" id="lockStatus" aria-live="polite"></p>
+      <p class="lock-reset-line"><button type="button" class="link-btn danger" id="lockResetLink">Forgot / reset lock</button></p>
+      <div id="lockReset" hidden>
+        <p class="hint">Resetting wipes the lock everywhere — this browser and your other browsers. You will have to set it up again and re-scan the QR code in Microsoft Authenticator. Type <strong>RESET</strong> to confirm.</p>
+        <label for="lockResetConfirm">TYPE RESET TO CONFIRM</label>
+        <input type="text" id="lockResetConfirm" placeholder="RESET" maxlength="10" />
+        <div class="editor-actions"><button type="button" id="lockResetBtn" class="btn ghost small danger-btn">Wipe lock &amp; start setup again</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="qr.js"></script>
+<script src="maps.js"></script>
+<script src="tasks.js"></script>
+<script src="tools.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

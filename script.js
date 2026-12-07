@@ -980,7 +980,8 @@ function buildCategoryUI() {
       if (file === currentFile) return '<div class="active" aria-current="page">' + esc(c) + "</div>";
       return '<a href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
     }).join("") +
-      '<a href="topics.html" target="_blank" rel="noopener" class="topics-tile">Topics</a>';
+      '<a href="topics.html" target="_blank" rel="noopener" class="topics-tile">Topics</a>' +
+      '<a href="tools.html" target="_blank" rel="noopener" class="topics-tile">Lab Tools</a>';
   }
   fillTopicSelect($("postCategory"));
   fillTopicSelect($("qcCategory"));
@@ -2334,6 +2335,7 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Trash", run: () => window.open(pageUrl("trash.html"), "_blank") },
   { tag: "go", label: "Go to Write a Post", run: () => window.open(newNoteUrl(), "_blank") },
   { tag: "go", label: "Go to Tasks", run: () => window.open(pageUrl("tasks.html"), "_blank") },
+  { tag: "go", label: "Go to Lab Tools", run: () => window.open(pageUrl("tools.html"), "_blank") },
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => {
     if (IS_HOME) { scrollToId("quick-capture"); setTimeout(() => { const q = $("qcTitle"); if (q) q.focus(); }, 400); }
     else window.open(pageUrl("index.html", "#quick-capture"), "_blank");
