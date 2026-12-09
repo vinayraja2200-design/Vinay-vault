@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Devices — Vinay Vault</title>
+<meta name="description" content="Vinay Bandaru's private hacker-style learning vault — networking, security, SOC investigations, Palo Alto, NAC and cloud security notes, network maps, stored in Supabase." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<script>
+/* Apply the saved theme before first paint — no flash on load.
+   Choice lives in localStorage under "vv_theme". Ten themes; "dark" and
+   "light" from the old two-theme days migrate to "hacker" and "vintage".
+   Hacker is the :root default, so it needs no data-theme attribute. */
+try { var _vvTheme = localStorage.getItem("vv_theme"); var _vvMap = { dark: "hacker", light: "vintage" }; if (_vvMap[_vvTheme]) _vvTheme = _vvMap[_vvTheme]; var _vvOK = ["hacker", "apple", "glass", "material", "brutalist", "vintage", "cyberpunk", "nordic", "luxe", "candy"]; if (_vvOK.indexOf(_vvTheme) >= 0 && _vvTheme !== "hacker") document.documentElement.setAttribute("data-theme", _vvTheme); } catch (e) { /* private mode — stay on Hacker */ }
+</script>
+<script>
+/* Skip the lock overlay's first paint when a valid 1-hour session exists
+   or the device was remembered — the real check still runs in script.js on
+   load (initLock), so this only avoids a flash, never a bypass. */
+try {
+  var _vvSkipLock = false;
+  try { var _vvSes = JSON.parse(localStorage.getItem("vv_session_v1") || "null"); _vvSkipLock = !!(_vvSes && _vvSes.exp && Date.now() < _vvSes.exp); } catch (e3) {}
+  if (!_vvSkipLock) {
+    try { var _vvRem = JSON.parse(localStorage.getItem("vv_remember_v1") || "null"); _vvSkipLock = !!(_vvRem && _vvRem.exp && Date.now() < _vvRem.exp); } catch (e2) {}
+  }
+  if (_vvSkipLock) document.documentElement.setAttribute("data-lock", "skip");
+} catch (e) { /* private mode — show the lock */ }
+</script>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body data-page="devices">
+<!-- CRT scanlines + vignette overlay -->
+<div class="scanlines" aria-hidden="true"></div>
+
+<header class="navbar">
+  <div class="logo"><span class="logo-glyph">[&gt;_]</span> VINAY<span class="logo-accent">_VAULT</span><span class="cursor" aria-hidden="true">&#9608;</span></div>
+  <nav class="nav-links" aria-label="Main navigation">
+    <a href="index.html" target="_blank" rel="noopener">~/home</a>
+    <a href="notes.html" target="_blank" rel="noopener">~/notes</a>
+    <a href="topics.html" target="_blank" rel="noopener">~/topics</a>
+    <a href="maps.html" target="_blank" rel="noopener">~/network-maps</a>
+    <a href="images.html" target="_blank" rel="noopener">~/images</a>
+    <a href="tasks.html" target="_blank" rel="noopener">~/tasks</a>
+    <a href="tools.html" target="_blank" rel="noopener">~/lab-tools</a>
+    <a href="devices.html" target="_blank" rel="noopener">~/devices</a>
+    <a href="news.html" target="_blank" rel="noopener">~/news</a>
+    <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
+    <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
+  </nav>
+  <button type="button" class="btn ghost small palette-hint-btn" id="paletteBtn" title="Open command palette (Ctrl+K)">⌘K // COMMAND</button>
+  <div class="theme-picker" id="themePicker">
+    <button type="button" class="btn ghost small theme-btn" id="themeBtn" aria-haspopup="listbox" aria-expanded="false" title="Switch theme"><span class="theme-dot" id="themeDot"></span><span id="themeName">Hacker</span><span aria-hidden="true">▾</span></button>
+    <div class="theme-menu" id="themeMenu" role="listbox" aria-label="Themes" hidden></div>
+  </div>
+  <button type="button" class="btn ghost small lock-now-btn" id="lockNowBtn" title="Lock the vault now">🔒 LOCK</button>
+</header>
+
+<p class="back-home"><a href="index.html" target="_blank" rel="noopener">&larr; Home — VINAY_VAULT</a></p>
+
+<!-- ======================= DEVICES ======================= -->
+<section class="section devices-section" id="devices">
+  <h2><span class="prompt">&gt;_</span> DEVICES <span class="section-tag">// the encyclopedia — every vendor, every box, what it is (and is not) for</span></h2>
+  <p class="section-subtitle">Routers, switches, firewalls and wireless gear from the vendors Gartner and Forrester actually rank — each model with its role, key specs and what it is NOT for, so you can plan an organisation's architecture without guessing. Specs are verified against the vendor's own datasheet; anything that could not be verified is marked <strong>unverified</strong> instead of guessed. Pick devices into the planner below to build a branch, campus and data-centre stack, compare models side by side, then save the stack as a vault note or send it to Network Maps.</p>
+
+  <div class="devices-filters">
+    <input type="search" id="devSearch" placeholder="Search devices — e.g. Catalyst 9300, 100G, PoE…" aria-label="Search devices" />
+    <select id="devVendor" aria-label="Filter by vendor"><option value="">All vendors</option></select>
+    <select id="devType" aria-label="Filter by device type">
+      <option value="">All types</option>
+      <option value="switch">Switches</option>
+      <option value="router">Routers</option>
+      <option value="firewall">Firewalls</option>
+      <option value="wireless">Wireless</option>
+      <option value="dpu">DPU / SmartNIC</option>
+      <option value="video">Video / access</option>
+      <option value="naas">NaaS platform</option>
+    </select>
+    <select id="devRole" aria-label="Filter by role">
+      <option value="">All roles</option>
+      <option value="wan">WAN edge</option>
+      <option value="core">Core</option>
+      <option value="distribution">Distribution</option>
+      <option value="access">Access</option>
+      <option value="dc-leaf">DC leaf</option>
+      <option value="dc-spine">DC spine</option>
+      <option value="firewall">Firewall</option>
+      <option value="wlan">WLAN</option>
+      <option value="radio">Mission-critical radio</option>
+      <option value="video">Video security</option>
+    </select>
+    <select id="devReport" aria-label="Filter by analyst report">
+      <option value="">All reports</option>
+      <option value="lan">Gartner LAN MQ 2025</option>
+      <option value="hmf">Gartner Hybrid Mesh Firewall 2025</option>
+      <option value="dc">Forrester DC Wave Q3 2026</option>
+      <option value="named">Vinay's picks</option>
+    </select>
+  </div>
+
+  <div class="devices-vendors" id="devVendorChips"></div>
+  <p class="vault-count" id="devCount"></p>
+
+  <div id="devGrid" class="devices-grid"></div>
+  <p class="empty-state" id="devEmpty" hidden>No devices match those filters — loosen one and try again.</p>
+
+  <article id="devDetail" class="device-detail" hidden></article>
+
+  <h3 class="subheading">Compare <span class="hint">// tick up to 3 devices, side by side</span></h3>
+  <div id="devCompare" class="device-compare"></div>
+  <p class="empty-state" id="devCompareEmpty">Nothing to compare yet — tick the Compare box on up to three devices.</p>
+
+  <h3 class="subheading">Architecture planner <span class="hint">// build the branch, campus and data-centre stacks</span></h3>
+  <div class="devices-planner">
+    <div class="form-row"><label for="devStackName">Stack name</label><input id="devStackName" type="text" placeholder="e.g. HQ refresh 2027 — branch + campus + DC" maxlength="200" autocomplete="off"></div>
+    <div class="planner-columns">
+      <div class="planner-col" data-stack="branch"><h4>Branch</h4><ul id="devStackBranch" class="planner-list"></ul><p class="hint">WAN edge, small access + WLAN for a branch office.</p></div>
+      <div class="planner-col" data-stack="campus"><h4>Campus</h4><ul id="devStackCampus" class="planner-list"></ul><p class="hint">Core / distribution / access + firewall for a campus.</p></div>
+      <div class="planner-col" data-stack="dc"><h4>Data centre</h4><ul id="devStackDc" class="planner-list"></ul><p class="hint">Leaf / spine + firewall for the data centre.</p></div>
+    </div>
+    <div class="editor-actions">
+      <button type="button" id="devSaveNoteBtn" class="btn primary small">[+] Save stack as vault note</button>
+      <button type="button" id="devSendMapBtn" class="btn secondary small">&#8599; Send stack to Network Maps</button>
+      <button type="button" id="devExportJsonBtn" class="btn ghost small">⬇ Export stack JSON</button>
+      <button type="button" id="devClearBtn" class="btn ghost small danger-btn">Clear planner</button>
+    </div>
+    <p class="form-status" id="devStatus" aria-live="polite"></p>
+  </div>
+  <p class="hint">Sources: every model's datasheet link sits on its detail card. Vendors are tagged by the report that lists them — Gartner Magic Quadrant Enterprise Wired &amp; Wireless LAN (25 Jun 2025), Gartner Magic Quadrant Hybrid Mesh Firewalls (2025), Forrester Wave Data Center Network Solutions (Q3 2026).</p>
+</section>
+
+<footer>
+  <p><span class="logo-glyph">[&gt;_]</span> VINAY_VAULT — Personal CyberOps Knowledge Hub &copy; 2026</p>
+  <p class="footer-note">Private site — protected by Cloudflare Access. Notes and maps are stored in Supabase (for years, not just this browser); drafts and tasks are stored on this device. <kbd>Ctrl</kbd>+<kbd>K</kbd> = command palette.</p>
+</footer>
+
+<!-- ======================= COMMAND PALETTE ======================= -->
+<div class="palette-overlay" id="paletteOverlay" hidden>
+  <div class="palette" role="dialog" aria-modal="true" aria-label="Command palette">
+    <div class="palette-input-row"><span class="prompt">&gt;_</span><input type="text" id="paletteInput" placeholder="type a command or search the vault..." autocomplete="off" aria-label="Command palette input" /><button type="button" class="palette-close" id="paletteClose" aria-label="Close command palette">✕</button></div>
+    <ul class="palette-list" id="paletteList"></ul>
+    <p class="palette-hint">↑↓ navigate &nbsp;·&nbsp; Enter run &nbsp;·&nbsp; Esc close &nbsp;·&nbsp; commands: go, new, export, copy</p>
+  </div>
+</div>
+
+<!-- Vault lock — User ID + password, then Microsoft Authenticator 6-digit code.
+     Visible by default so the vault never flashes before script.js runs;
+     hidden by script.js once unlocked, or by the head script when this tab
+     already has a session / the device was remembered. -->
+<div class="lock-overlay" id="lockOverlay" role="dialog" aria-modal="true" aria-label="Vault lock">
+  <div class="lock-box">
+    <p class="lock-glyph" aria-hidden="true">[&gt;_]</p>
+    <h2 class="lock-title">VINAY_VAULT — LOCKED</h2>
+    <p class="lock-sub">This vault is locked. Your User ID and password, then the 6-digit code from Microsoft Authenticator, open it on any of your browsers.</p>
+
+    <!-- FIRST-RUN SETUP -->
+    <div id="lockSetup" hidden>
+      <p class="panel-title">// FIRST-TIME SETUP — CREATE YOUR LOCK</p>
+      <p class="hint">This browser hasn't been set up yet — this is first-time setup, not sign-in. Pick a User ID and password, then scan the QR code with Microsoft Authenticator. Once it's set up, the same login works on your other browsers too — only the encrypted lock is saved, never your password or authenticator secret.</p>
+      <label for="setupUserId">USER ID</label>
+      <input type="text" id="setupUserId" autocomplete="username" placeholder="e.g. vinay" maxlength="64" />
+      <label for="setupPassword">PASSWORD <span class="hint">// at least 8 characters</span></label>
+      <input type="password" id="setupPassword" autocomplete="new-password" placeholder="Choose a password" />
+      <label for="setupPassword2">CONFIRM PASSWORD</label>
+      <input type="password" id="setupPassword2" autocomplete="new-password" placeholder="Type it again" />
+      <div class="editor-actions"><button type="button" id="setupNextBtn" class="btn primary big">Create lock &amp; show QR code &rarr;</button></div>
+
+      <div id="lockEnrol" hidden>
+        <p class="panel-title">// SCAN WITH MICROSOFT AUTHENTICATOR</p>
+        <p class="hint">In the app: add an account &rarr; Other account &rarr; scan this code.</p>
+        <div class="lock-qr"><canvas id="lockQrCanvas" aria-label="QR code to add this vault to Microsoft Authenticator"></canvas></div>
+        <p class="hint">Or enter this secret manually in the app:</p>
+        <p class="lock-secret"><code id="lockSecretText"></code> <button type="button" class="btn ghost small" id="lockCopySecretBtn">Copy</button></p>
+        <label for="setupCode">6-DIGIT CODE FROM THE APP</label>
+        <input type="text" id="setupCode" inputmode="numeric" autocomplete="one-time-code" placeholder="123456" maxlength="6" />
+        <div class="editor-actions"><button type="button" id="setupFinishBtn" class="btn primary big">Verify code &amp; lock the vault</button></div>
+      </div>
+      <p class="form-status" id="setupStatus" aria-live="polite"></p>
+    </div>
+
+    <!-- LOGIN -->
+    <div id="lockLogin" hidden>
+      <div id="lockStepCreds">
+        <label for="lockUserId">USER ID</label>
+        <input type="text" id="lockUserId" autocomplete="username" placeholder="Your User ID" maxlength="64" />
+        <label for="lockPassword">PASSWORD</label>
+        <input type="password" id="lockPassword" autocomplete="current-password" placeholder="Your password" />
+        <div class="editor-actions"><button type="button" id="lockNextBtn" class="btn primary big">Next &rarr;</button></div>
+      </div>
+      <div id="lockStepCode" hidden>
+        <p class="panel-title">// MICROSOFT AUTHENTICATOR — 6-DIGIT CODE</p>
+        <div class="lock-code-row" id="lockCodeRow">
+          <input type="text" class="lock-digit" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Code digit 1" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 2" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 3" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 4" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 5" />
+          <input type="text" class="lock-digit" inputmode="numeric" maxlength="1" aria-label="Code digit 6" />
+        </div>
+        <label class="lock-remember"><input type="checkbox" id="lockRemember" /> Remember this device for 30 days</label>
+        <div class="editor-actions"><button type="button" id="lockVerifyBtn" class="btn primary big">Unlock vault</button></div>
+        <p><button type="button" class="link-btn" id="lockBackBtn">&larr; Back to User ID / password</button></p>
+      </div>
+      <p class="form-status" id="lockStatus" aria-live="polite"></p>
+      <p class="lock-reset-line"><button type="button" class="link-btn danger" id="lockResetLink">Forgot / reset lock</button></p>
+      <div id="lockReset" hidden>
+        <p class="hint">Resetting wipes the lock everywhere — this browser and your other browsers. You will have to set it up again and re-scan the QR code in Microsoft Authenticator. Type <strong>RESET</strong> to confirm.</p>
+        <label for="lockResetConfirm">TYPE RESET TO CONFIRM</label>
+        <input type="text" id="lockResetConfirm" placeholder="RESET" maxlength="10" />
+        <div class="editor-actions"><button type="button" id="lockResetBtn" class="btn ghost small danger-btn">Wipe lock &amp; start setup again</button></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="qr.js"></script>
+<script src="maps.js"></script>
+<script src="tasks.js"></script>
+<script src="tools.js"></script>
+<script src="devices.js"></script>
+<script src="news.js"></script>
+<script src="script.js"></script>
+</body>
+</html>

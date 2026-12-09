@@ -981,7 +981,9 @@ function buildCategoryUI() {
       return '<a href="' + esc(file) + '" target="_blank" rel="noopener">' + esc(c) + "</a>";
     }).join("") +
       '<a href="topics.html" target="_blank" rel="noopener" class="topics-tile">Topics</a>' +
-      '<a href="tools.html" target="_blank" rel="noopener" class="topics-tile">Lab Tools</a>';
+      '<a href="tools.html" target="_blank" rel="noopener" class="topics-tile">Lab Tools</a>' +
+      '<a href="devices.html" target="_blank" rel="noopener" class="topics-tile">Devices</a>' +
+      '<a href="news.html" target="_blank" rel="noopener" class="topics-tile">News</a>';
   }
   fillTopicSelect($("postCategory"));
   fillTopicSelect($("qcCategory"));
@@ -2336,6 +2338,8 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Write a Post", run: () => window.open(newNoteUrl(), "_blank") },
   { tag: "go", label: "Go to Tasks", run: () => window.open(pageUrl("tasks.html"), "_blank") },
   { tag: "go", label: "Go to Lab Tools", run: () => window.open(pageUrl("tools.html"), "_blank") },
+  { tag: "go", label: "Go to Devices", run: () => window.open(pageUrl("devices.html"), "_blank") },
+  { tag: "go", label: "Go to News", run: () => window.open(pageUrl("news.html"), "_blank") },
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => {
     if (IS_HOME) { scrollToId("quick-capture"); setTimeout(() => { const q = $("qcTitle"); if (q) q.focus(); }, 400); }
     else window.open(pageUrl("index.html", "#quick-capture"), "_blank");

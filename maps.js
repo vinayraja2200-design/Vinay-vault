@@ -830,6 +830,7 @@ function initMapCanvas() {
   const svg = $("mapCanvas");
   if (!svg) return; // only the Maps page has a canvas
   initMapVisio();
+  checkDevicesStackImport(); // a planner stack sent from the Devices page lands here
   svg.addEventListener("pointerdown", e => {
     const nodeEl = e.target && e.target.closest ? e.target.closest("[data-node-id]") : null;
     const linkEl = !nodeEl && e.target && e.target.closest ? e.target.closest("[data-link-id]") : null;
@@ -1127,6 +1128,36 @@ function ensureMapLayers() {
   else svg.appendChild(guides);
   mapGuidesEl = guides;
   mapLayersReady = true;
+}
+
+/* Devices planner handoff: the Devices page stores a stack as a map
+   under localStorage "vv_devices_stack" and opens this page in a new
+   tab. If the key is present, load it as a fresh unsaved map (the user
+   hits Save map to keep it) and clear the key so a refresh does not
+   re-import it. Nothing happens when the key is absent. */
+function checkDevicesStackImport() {
+  let raw = null;
+  try { raw = localStorage.getItem("vv_devices_stack"); } catch (e) { return; }
+  if (!raw) return;
+  try { localStorage.removeItem("vv_devices_stack"); } catch (e) { /* keep going */ }
+  let parsed = null;
+  try { parsed = JSON.parse(raw); } catch (e) { return; }
+  if (!parsed || parsed.__vinayVaultMap !== true || !Array.isArray(parsed.nodes)) return;
+  currentMap = {
+    name: parsed.name || "Architecture stack",
+    nodes: parsed.nodes.map(normalizeMapNode),
+    links: (parsed.links || []).map(normalizeMapLink)
+  };
+  editingMapRowId = null;
+  mapSelected = null; mapSelSet = new Set();
+  mapPendingFrom = null;
+  const nameEl = $("mapName");
+  if (nameEl) nameEl.value = currentMap.name;
+  fitMapView();
+  renderMap();
+  resetMapHistory();
+  setMapStatus("Imported \"" + currentMap.name + "\" from the Devices planner (" + currentMap.nodes.length + " devices). Edit it, then Save map.");
+  logActivity("[>] imported Devices planner stack as a map: " + currentMap.name);
 }
 
 function newMap() {
