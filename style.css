@@ -433,7 +433,7 @@ html[data-theme="nordic"] {
   --ink: #2e3440;
   --muted: #6b7280;
   --faint: #9aa0a6;
-  --on-green: #ffffff;
+  --on-green: #0b1520;
   --input-bg: #ffffff;
   --nav-bg: rgba(247, 245, 242, 0.9);
   --accent-rgb: 94, 129, 172;
@@ -538,7 +538,7 @@ html[data-theme="candy"] {
   --ink: #4a2c3a;
   --muted: #8a6d7c;
   --faint: #b89aa8;
-  --on-green: #ffffff;
+  --on-green: #3d0f24;
   --input-bg: #ffffff;
   --nav-bg: rgba(255, 245, 248, 0.9);
   --accent-rgb: 255, 107, 157;
@@ -773,7 +773,7 @@ kbd {
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 22px; }
 .tab {
   padding: 7px 13px; border-radius: var(--tab-radius); border: var(--border-w) solid var(--tab-line);
-  background: var(--tab-bg); cursor: pointer; font-weight: 700; font-size: 13px; color: var(--muted);
+  background: var(--tab-bg); cursor: pointer; font-weight: 700; font-size: 13px; color: var(--ink);
 }
 .tab:hover { border-color: var(--green); color: var(--green); }
 .tab.active { background: var(--green); border-color: var(--green); color: var(--on-green); box-shadow: 0 0 14px rgba(var(--accent-rgb),0.4); }
@@ -1075,7 +1075,7 @@ details.note-section summary:hover { color: var(--green-soft); }
   background: var(--panel2); border: 1px dashed var(--line-bright); border-radius: var(--radius);
   padding: 18px; margin-bottom: 16px;
 }
-.editor-panel label { display: block; font-weight: 700; margin: 10px 0 6px; color: var(--green-soft); font-size: 13px; }
+.editor-panel label { display: block; font-weight: 700; margin: 10px 0 6px; color: var(--ink); font-size: 13px; }
 .editor-panel input[type="url"], .editor-panel input[type="text"] { margin-bottom: 10px; }
 .editor-panel input[type="file"] { width: 100%; padding: 10px 0; }
 .panel-title { font-weight: 800; color: var(--cyan); margin-bottom: 6px; font-size: 13px; }
