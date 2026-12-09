@@ -391,6 +391,7 @@ async function fetchPosts() {
   renderMapsList();
   renderImagesList();
   renderTrashList();
+  if (typeof mergeUserDevices === "function") mergeUserDevices(); // user-added devices into the encyclopedia
   updateStats();
   logActivity("[+] vault synced — " + latestNotes().length + " note" + (latestNotes().length === 1 ? "" : "s") + " + " + latestMaps().length + " map" + (latestMaps().length === 1 ? "" : "s") + " + " + latestImages().length + " image" + (latestImages().length === 1 ? "" : "s") + " loaded from Supabase");
   if (!hashRouted) { hashRouted = true; routeFromHash(); }
@@ -432,7 +433,7 @@ function latestVisible(rows) {
     .sort((a, b) =>
       (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id));
 }
-function latestNotes() { return latestVisible(allPosts.filter(p => !isMapRow(p) && !isImageRow(p))); }
+function latestNotes() { return latestVisible(allPosts.filter(p => !isMapRow(p) && !isImageRow(p) && !(typeof isDeviceRow === "function" && isDeviceRow(p)))); }
 function latestMaps() {
   /* Filter by category, NOT by isMapRow: a deleted map's tombstone row is
      not a map row (its content is tombstone JSON), so filtering on
@@ -899,7 +900,7 @@ function tombstoneContent(previousId) {
 }
 async function softDeleteRow(row) {
   if (!row) return;
-  const kind = isMapRow(row) ? "map" : isImageRow(row) ? "image" : "note";
+  const kind = isMapRow(row) ? "map" : isImageRow(row) ? "image" : (typeof isDeviceRow === "function" && isDeviceRow(row)) ? "device" : "note";
   if (!confirm("Delete this " + kind + " \"" + (row.title || "Untitled") + "\"? It will move to Trash — you can restore it from there. (The row stays in the database; permanent removal is via the Supabase dashboard.)")) return;
   if (!supabaseClient) { alert("Supabase is not available — nothing was deleted."); return; }
   const live = allPosts
@@ -940,7 +941,7 @@ function renderTrashList() {
   list.innerHTML = deleted.map(row => {
     let deletedAt = row.created_at;
     try { deletedAt = JSON.parse(row.content || "").deletedAt || row.created_at; } catch (e) { /* keep created_at */ }
-    const kind = row.category === MAP_CATEGORY ? "Map" : row.category === IMAGE_CATEGORY ? "Image" : "Note";
+    const kind = row.category === MAP_CATEGORY ? "Map" : row.category === IMAGE_CATEGORY ? "Image" : row.category === "Devices" ? "Device" : "Note";
     return '<div class="trash-item"><div><strong>' + esc(row.title || "Untitled") + '</strong> <span class="chip">' + esc(row.category || "General") + "</span>" +
       '<div class="trash-meta">' + kind + " &bull; deleted " + esc(fmtDate(deletedAt)) + " " + esc(fmtTime(deletedAt)) + "</div></div>" +
       '<div class="actions"><button type="button" class="btn secondary small" data-restore="' + esc(row.id) + '">&#8618; Restore</button></div></div>';
@@ -2343,6 +2344,10 @@ const PALETTE_COMMANDS = [
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => {
     if (IS_HOME) { scrollToId("quick-capture"); setTimeout(() => { const q = $("qcTitle"); if (q) q.focus(); }, 400); }
     else window.open(pageUrl("index.html", "#quick-capture"), "_blank");
+  } },
+  { tag: "new", label: "Add a device", run: () => {
+    if (document.getElementById("devices")) { if (typeof devOpenAddForm === "function") devOpenAddForm(); }
+    else window.open(pageUrl("devices.html", "#add-device"), "_blank");
   } },
   { tag: "new", label: "New Task", run: () => window.open(taskNewUrl(), "_blank") },
   { tag: "new", label: "New Draft (long-form editor)", run: () => window.open(newNoteUrl(), "_blank") },

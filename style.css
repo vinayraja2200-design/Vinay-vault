@@ -1469,6 +1469,20 @@ html[data-theme="brutalist"] .tool-result { border-width: 3px; }
 .dev-ver { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; vertical-align: middle; }
 .dev-ver.ok { background: rgba(var(--accent-rgb), 0.15); color: var(--green); }
 .dev-ver.warn { background: rgba(var(--amber-rgb), 0.25); color: var(--amber); }
+.dev-ver.you { background: rgba(var(--cyan-rgb), 0.18); color: var(--cyan); }
+/* "Added by you" detail note + the add-a-device form. Fields use the
+   global form rule (var(--field-radius)); the panel only sets layout. */
+.dev-add-panel { margin: 16px 0; }
+.dev-add-panel .form-row { margin-bottom: 10px; }
+.dev-add-dup {
+  background: rgba(var(--amber-rgb), 0.12); border: var(--border-w) solid var(--amber);
+  border-radius: var(--radius); padding: 12px; margin: 12px 0;
+}
+.dev-add-dup p { margin: 0 0 10px; }
+.dev-you-note {
+  background: rgba(var(--cyan-rgb), 0.10); border: var(--border-w) solid var(--cyan);
+  border-radius: var(--radius); padding: 10px 12px; font-size: 13px;
+}
 .device-detail {
   background: var(--panel2); border: var(--border-w) solid var(--line);
   border-radius: var(--radius); padding: 18px; margin: 18px 0;
@@ -1486,7 +1500,8 @@ html[data-theme="brutalist"] .tool-result { border-width: 3px; }
 .planner-list li:last-child { border-bottom: none; }
 html[data-theme="brutalist"] .device-card, html[data-theme="brutalist"] .device-detail,
 html[data-theme="brutalist"] .devices-planner, html[data-theme="brutalist"] .planner-col,
-html[data-theme="brutalist"] .dev-chip { border-width: 3px; }
+html[data-theme="brutalist"] .dev-chip, html[data-theme="brutalist"] .dev-add-panel,
+html[data-theme="brutalist"] .dev-add-dup, html[data-theme="brutalist"] .dev-you-note { border-width: 3px; }
 
 /* ---------- News (Hacker News live feed) ---------- */
 .news-toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }

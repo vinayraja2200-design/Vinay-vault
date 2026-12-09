@@ -16,7 +16,24 @@
    ~/workspace/research_notes/devices-news-20261209/). ver: 1 means
    every field on that row was verified; ver: 0 means at least one
    field could not be verified and is marked "unverified" in the UI —
-   never guessed. */
+   never guessed.
+
+   USER-ADDED DEVICES: Vinay can add his own models with the "+ Add a
+   device" form. Those live in Supabase, NOT in this file: one row per
+   device in the notes table, category "Devices", title "<Vendor>
+   <Model>", content = JSON with __vinayVaultDevice: true plus every
+   field (see devDeviceToRow). The vault's version rule applies —
+   editing inserts a new row with the same title+category (newest
+   wins), deleting inserts a tombstone row (same title+category, see
+   script.js softDeleteRow) so the device lands in Trash and can be
+   restored. mergeUserDevices() (called from script.js fetchPosts after
+   every sync) loads the newest live device row per title, merges them
+   over the shipped encyclopedia — a user copy of a built-in model
+   replaces it in the grid/planner/compare, badged "Added by you" —
+   and deletes the shadow when its tombstone is the newest row. User
+   rows are never "verified" (ver is always 0); the badge is what
+   tells them apart. Device rows are stripped from the Knowledge Base
+   by script.js latestNotes() via isDeviceRow(). */
 
 /* ---------- analyst reports (vendor tags) ---------- */
 var DEV_REPORTS = {
@@ -267,10 +284,12 @@ function devEsc(s) {
 }
 function vendorById(id) {
   for (var i = 0; i < VENDORS.length; i++) if (VENDORS[i].id === id) return VENDORS[i];
+  if (devUserVendors && devUserVendors[id]) return devUserVendors[id];
   return null;
 }
 function deviceById(id) {
-  for (var i = 0; i < DEVICES.length; i++) if (DEVICES[i].id === id) return DEVICES[i];
+  var list = devAllDevices();
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
   return null;
 }
 var DEV_TYPE_LABELS = { switch: "Switch", router: "Router", firewall: "Firewall", wireless: "Wireless", dpu: "DPU / SmartNIC", video: "Video / access", naas: "NaaS platform" };
@@ -294,7 +313,7 @@ function filterDevices(list, f) {
       if (!v || (v.reports || []).indexOf(f.report) < 0) return false;
     }
     if (q) {
-      var hay = [d.model, d.fam, d.v, (vendorById(d.v) || {}).name, d.os, d.mgmt, d.use, d.ports, d.tput].join(" ").toLowerCase();
+      var hay = [d.model, d.fam, d.v, (vendorById(d.v) || {}).name, d.os, d.mgmt, d.use, d.ports, d.tput, d.speed || "", d.notes || ""].join(" ").toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
     return true;
@@ -304,12 +323,15 @@ function filterDevices(list, f) {
 /* ---------- rendering (pure HTML strings) ---------- */
 function renderDeviceCard(d) {
   var v = vendorById(d.v);
-  var verBadge = d.ver ? '<span class="dev-ver ok">verified</span>' : '<span class="dev-ver warn">unverified</span>';
+  var verBadge = d.user ? '<span class="dev-ver you">Added by you</span>'
+    : (d.ver ? '<span class="dev-ver ok">verified</span>' : '<span class="dev-ver warn">unverified</span>');
+  var spec = devEsc(d.ports) + " &bull; " + devEsc(d.tput);
+  if (d.speed) spec += " &bull; " + devEsc(d.speed);
   return '<article class="device-card" data-id="' + devEsc(d.id) + '">' +
     '<h3>' + devEsc(d.model) + " " + verBadge + "</h3>" +
     '<p class="dev-sub">' + devEsc(v ? v.name : d.v) + " &bull; " + devEsc(d.fam) + "</p>" +
     '<p class="dev-meta">' + devEsc(devTypeLabel(d.type)) + " &bull; " + devEsc(devRoleLabel(d.role)) + "</p>" +
-    '<p class="dev-spec">' + devEsc(d.ports) + " &bull; " + devEsc(d.tput) + "</p>" +
+    '<p class="dev-spec">' + spec + "</p>" +
     '<p class="dev-use">' + devEsc(d.use) + "</p>" +
     '<div class="dev-actions">' +
     '<button type="button" class="btn ghost small" data-dev-detail="' + devEsc(d.id) + '">Details</button>' +
@@ -321,17 +343,29 @@ function renderDeviceDetail(d) {
   var v = vendorById(d.v);
   var rows = [
     ["Vendor", v ? v.name : d.v], ["Family", d.fam], ["Type", devTypeLabel(d.type)],
-    ["Role", devRoleLabel(d.role)], ["Ports", d.ports], ["Throughput", d.tput],
-    ["PoE", d.poe || "—"], ["Stacking", d.stack || "—"], ["OS", d.os], ["Management", d.mgmt]
+    ["Role", devRoleLabel(d.role)], ["Ports", d.ports]
   ];
-  var html = '<h3>' + devEsc(d.model) + (d.ver ? ' <span class="dev-ver ok">verified vs datasheet</span>' : ' <span class="dev-ver warn">partly unverified — see note</span>') + "</h3>" +
+  if (d.speed) rows.push(["Port speed", d.speed]);
+  rows.push(["Throughput", d.tput],
+    ["PoE", d.poe || "—"], ["Stacking", d.stack || "—"], ["OS", d.os], ["Management", d.mgmt]);
+  var badge = d.user ? ' <span class="dev-ver you">Added by you</span>'
+    : (d.ver ? ' <span class="dev-ver ok">verified vs datasheet</span>' : ' <span class="dev-ver warn">partly unverified — see note</span>');
+  var html = '<h3>' + devEsc(d.model) + badge + "</h3>" +
     '<table class="tool-table"><tbody>' +
     rows.map(function (r) { return "<tr><th>" + devEsc(r[0]) + "</th><td>" + devEsc(r[1]) + "</td></tr>"; }).join("") +
     "</tbody></table>" +
     '<p><strong>Use it for:</strong> ' + devEsc(d.use) + "</p>" +
     '<p><strong>Not for:</strong> ' + devEsc(d.not) + "</p>";
+  if (d.notes) html += '<p><strong>Your notes:</strong> ' + devEsc(d.notes) + "</p>";
   if (d.src) html += '<p><a href="' + devEsc(d.src) + '" target="_blank" rel="noopener">Vendor datasheet / product page &nearr;</a></p>';
-  if (!d.ver) html += '<p class="hint">[!] At least one field on this model could not be verified against the vendor datasheet — treat the unverified fields as a starting point and confirm before you buy.</p>';
+  if (!d.ver && !d.user) html += '<p class="hint">[!] At least one field on this model could not be verified against the vendor datasheet — treat the unverified fields as a starting point and confirm before you buy.</p>';
+  if (d.user) {
+    html += '<p class="dev-you-note">Added by you — saved in the vault (Supabase, category Devices). Editing saves a new version; Delete moves it to Trash like a note, and you can restore it from there.</p>' +
+      '<div class="dev-actions">' +
+      '<button type="button" class="btn secondary small" data-dev-edit="' + devEsc(d.id) + '">Edit this device</button>' +
+      '<button type="button" class="btn ghost small danger-btn" data-dev-delete="' + devEsc(d.id) + '">Delete</button>' +
+      "</div>";
+  }
   return html;
 }
 /* Compare 2–3 models side by side. */
@@ -344,6 +378,7 @@ function compareTable(devices) {
     ["Type", function (d) { return devTypeLabel(d.type); }],
     ["Role", function (d) { return devRoleLabel(d.role); }],
     ["Ports", function (d) { return d.ports; }],
+    ["Port speed", function (d) { return d.speed || "—"; }],
     ["Throughput", function (d) { return d.tput; }],
     ["PoE", function (d) { return d.poe || "—"; }],
     ["Stacking", function (d) { return d.stack || "—"; }],
@@ -420,6 +455,393 @@ function stackToMap(name, stacks) {
   return { __vinayVaultMap: true, name: name || "Architecture stack", nodes: nodes, links: links };
 }
 
+/* ---------- user-added devices (Supabase, category "Devices") ----------
+   One row per device: title "<Vendor> <Model>", content = JSON with
+   __vinayVaultDevice: true plus every field (see devDeviceToRow).
+   Version-based like notes: edit inserts a new row with the same
+   title+category (newest wins), delete inserts a tombstone row (the
+   vault's softDeleteRow) so the device lands in Trash and restores.
+   mergeUserDevices() runs from script.js fetchPosts() after every
+   sync and rebuilds the merged list; user rows override built-ins
+   with the same vendor+model key and are badged "Added by you". */
+var DEVICE_CATEGORY = "Devices";
+var devUserDevices = [];   /* parsed user device objects (user: true) */
+var devUserVendors = {};   /* id -> { id, name, reports: [], focus } for custom vendors */
+var devEditingId = null;   /* id of the user device being edited, or null */
+var devEditingDevice = null;
+var devAddDupConfirmed = false;
+var devDetailId = null;    /* id shown in the detail panel, or null */
+
+function isDeviceRow(p) {
+  if ((p.category || "") !== DEVICE_CATEGORY) return false;
+  try { var o = JSON.parse(p.content || ""); return !!o && o.__vinayVaultDevice === true; } catch (e) { return false; }
+}
+function devIsTombstoneContent(content) {
+  try { var o = JSON.parse(content || ""); return !!o && o.__vinayVaultDeleted === true; } catch (e) { return false; }
+}
+function devVendorSlug(name) {
+  return String(name || "").toLowerCase().replace(/&/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "vendor";
+}
+/* A typed vendor name that matches a built-in vendor (any case) uses
+   that vendor's id; anything else becomes a custom "u-<slug>" vendor. */
+function devResolveVendorId(name) {
+  var n = String(name || "").trim();
+  if (!n) return "";
+  for (var i = 0; i < VENDORS.length; i++) if (VENDORS[i].name.toLowerCase() === n.toLowerCase()) return VENDORS[i].id;
+  return "u-" + devVendorSlug(n);
+}
+function devDeviceKey(d) {
+  return (d.v || "") + "\u0000" + String(d.model || "").trim().toLowerCase();
+}
+function devUserDeviceById(id) {
+  for (var i = 0; i < devUserDevices.length; i++) if (devUserDevices[i].id === id) return devUserDevices[i];
+  return null;
+}
+/* Merged encyclopedia: shipped models in order, user rows replacing a
+   built-in with the same vendor+model key, brand-new user models
+   appended. Read fresh on every call so harness DEVICES swaps work. */
+function devAllDevices() {
+  var out = DEVICES.slice();
+  var index = {};
+  out.forEach(function (d, i) { index[devDeviceKey(d)] = i; });
+  devUserDevices.forEach(function (d) {
+    var k = devDeviceKey(d);
+    if (k in index) out[index[k]] = d;
+    else { index[k] = out.length; out.push(d); }
+  });
+  return out;
+}
+function devAllVendors() {
+  var out = VENDORS.slice();
+  Object.keys(devUserVendors).forEach(function (id) { out.push(devUserVendors[id]); });
+  return out;
+}
+/* Parse one Supabase row into a device object. Returns null for
+   non-device rows, tombstones (handled by the caller) and malformed
+   content. Every field is normalised to a string so renderers never
+   see undefined. */
+function parseUserDeviceRow(p) {
+  var o;
+  try { o = JSON.parse(p.content || ""); } catch (e) { return null; }
+  if (!o || o.__vinayVaultDevice !== true) return null;
+  if (!o.model || !o.v) return null;
+  var s = function (x) { return String(x == null ? "" : x).trim(); };
+  return {
+    id: "u" + Number(p.id), rowId: Number(p.id), title: p.title || "",
+    v: s(o.v), vendorName: s(o.vendorName) || s(o.v), fam: s(o.fam) || s(o.model),
+    type: s(o.type) || "switch", role: s(o.role) || "access", model: s(o.model),
+    ports: s(o.ports), speed: s(o.speed), tput: s(o.tput), poe: s(o.poe), stack: s(o.stack),
+    os: s(o.os), mgmt: s(o.mgmt), use: s(o.use), not: s(o.not), src: s(o.src), notes: s(o.notes),
+    ver: 0, user: true, updatedAt: s(o.updatedAt) || (p.created_at || "")
+  };
+}
+function devDeviceTitle(v) {
+  return ((v.vendorName || v.v || "").trim() + " " + (v.model || "").trim()).trim();
+}
+function devDeviceSummary(v) {
+  var s = [v.vendorName || v.v || "", v.model].filter(Boolean).join(" ") +
+    " — " + devTypeLabel(v.type) + ", " + devRoleLabel(v.role);
+  if (v.ports) s += " — " + v.ports;
+  if (v.tput) s += " · " + v.tput;
+  return s;
+}
+/* A form value set -> the Supabase row { title, content } to insert.
+   ver is always 0 for user rows: never claimed verified. */
+function devDeviceToRow(v) {
+  var content = {
+    __vinayVaultDevice: true, v: v.v, vendorName: v.vendorName, fam: v.fam || v.model,
+    type: v.type, role: v.role, model: v.model, ports: v.ports || "", speed: v.speed || "",
+    tput: v.tput || "", poe: v.poe || "", stack: v.stack || "", os: v.os || "", mgmt: v.mgmt || "",
+    use: v.use || "", not: v.not || "", src: v.src || "", notes: v.notes || "",
+    summary: devDeviceSummary(v), ver: 0, user: true, updatedAt: new Date().toISOString()
+  };
+  return { title: devDeviceTitle(v), content: JSON.stringify(content) };
+}
+/* Load the user's devices from allPosts (the vault sync): newest live
+   row per (title, "Devices") group wins; a group whose newest row is a
+   tombstone stays deleted. Rebuilds the merged list, registers custom
+   vendors, drops planner/compare entries that no longer exist, and
+   re-renders the page when on it. Called from script.js fetchPosts()
+   after every sync, and defensively from initDevices(). */
+function mergeUserDevices() {
+  if (typeof allPosts === "undefined" || !allPosts) return;
+  var sorted = allPosts.slice().sort(function (a, b) {
+    return (b.created_at || "").localeCompare(a.created_at || "") || Number(b.id) - Number(a.id);
+  });
+  var seen = {};
+  var rows = [];
+  sorted.forEach(function (p) {
+    if ((p.category || "") !== DEVICE_CATEGORY) return;
+    var k = ((p.title || "").trim().toLowerCase()) + "\u0000" + (p.category || "General");
+    if (seen[k]) return; /* older version of a group already taken */
+    seen[k] = true;
+    if (devIsTombstoneContent(p.content)) return; /* deleted group */
+    var d = parseUserDeviceRow(p);
+    if (d) rows.push(d);
+  });
+  devUserDevices = rows;
+  devUserVendors = {};
+  rows.forEach(function (d) {
+    if (!devUserVendors[d.v] && !vendorById(d.v) && d.vendorName) {
+      devUserVendors[d.v] = { id: d.v, name: d.vendorName, reports: [], focus: "Added by you" };
+    }
+  });
+  /* Prune planner/compare entries that vanished (deleted user device). */
+  devCompare = devCompare.filter(function (id) { return !!deviceById(id); });
+  ["branch", "campus", "dc"].forEach(function (k) {
+    devPlanner[k] = devPlanner[k].filter(function (id) { return !!deviceById(id); });
+  });
+  if (!devEl("devices")) return;
+  devFillFilterVendorSelect();
+  devRenderChips();
+  devRenderGrid();
+  devRenderCompare();
+  devRenderPlanner();
+  if (devDetailId) {
+    if (deviceById(devDetailId)) devShowDetail(devDetailId);
+    else { var panel = devEl("devDetail"); if (panel) panel.hidden = true; devDetailId = null; }
+  }
+}
+
+/* ---------- add-a-device form (pure parts: validation, duplicates) ---------- */
+function devAddFormValues() {
+  var sel = devEl("devAddVendor");
+  var vendorSel = sel ? sel.value : "";
+  var vendorName = "";
+  var vendorId = "";
+  if (vendorSel === "__other") {
+    vendorName = (devEl("devAddVendorOther") ? devEl("devAddVendorOther").value : "").trim();
+    vendorId = devResolveVendorId(vendorName);
+  } else if (vendorSel) {
+    var vb = vendorById(vendorSel);
+    vendorId = vendorSel;
+    vendorName = vb ? vb.name : vendorSel;
+  }
+  var val = function (id) { var el = devEl(id); return el ? el.value.trim() : ""; };
+  return {
+    v: vendorId, vendorName: vendorName,
+    model: val("devAddModel"), fam: val("devAddFam") || val("devAddModel"),
+    type: val("devAddType") || "switch", role: val("devAddRole") || "access",
+    ports: val("devAddPorts"), speed: val("devAddSpeed"), tput: val("devAddTput"),
+    poe: val("devAddPoe"), stack: val("devAddStack"), os: val("devAddOs"), mgmt: val("devAddMgmt"),
+    use: val("devAddUse"), not: val("devAddNot"), src: val("devAddSrc"), notes: val("devAddNotes")
+  };
+}
+/* Vendor + model are required. The source URL must be http(s) when
+   given. The spec fields are free text in the encyclopedia ("256 Gbps",
+   "PoE+ 30W/port"), so the numeric check is light: a port speed,
+   throughput or PoE budget that is given must contain a number, unless
+   it is one of the plain words the data uses (none / n/a / unverified). */
+function devValidateAddForm(v) {
+  var errs = [];
+  if (!v.vendorName) errs.push("Vendor is required.");
+  if (!v.model) errs.push("Model is required.");
+  if (v.src && !/^https?:\/\//i.test(v.src)) errs.push("Source URL must start with http:// or https://.");
+  if (v.speed && !/\d/.test(v.speed)) errs.push("Port speed should include a number (e.g. 10G, 25G).");
+  if (v.tput && !/\d/.test(v.tput) && !/^(n\/a|unverified)$/i.test(v.tput)) errs.push("Throughput should include a number (e.g. 256 Gbps) or be “n/a”.");
+  if (v.poe && !/\d/.test(v.poe) && !/^(none|n\/a|unverified)$/i.test(v.poe)) errs.push("PoE budget should include a number (e.g. 370W) or be “none”.");
+  return errs;
+}
+/* Duplicate = same vendor id + same model (case-insensitive). User
+   copies are reported first; excludeId skips the device being edited —
+   including the built-in it shadows, so editing your own copy never
+   trips the encyclopedia warning. */
+function devFindDuplicate(v, excludeId) {
+  var key = devDeviceKey(v);
+  var excludeKey = null;
+  if (excludeId) {
+    var ex = devUserDeviceById(excludeId);
+    if (ex) excludeKey = devDeviceKey(ex);
+  }
+  for (var i = 0; i < devUserDevices.length; i++) {
+    if (excludeId && devUserDevices[i].id === excludeId) continue;
+    if (devDeviceKey(devUserDevices[i]) === key) return { kind: "user", device: devUserDevices[i] };
+  }
+  for (var j = 0; j < DEVICES.length; j++) {
+    if (excludeKey && devDeviceKey(DEVICES[j]) === excludeKey) continue;
+    if (devDeviceKey(DEVICES[j]) === key) return { kind: "builtin", device: DEVICES[j] };
+  }
+  return null;
+}
+
+/* ---------- add-a-device form (DOM wiring) ---------- */
+function devAddSetStatus(msg, isError) {
+  var el = devEl("devAddStatus");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("error", !!isError);
+}
+function devFillAddVendorSelect() {
+  var sel = devEl("devAddVendor");
+  if (!sel) return;
+  var cur = sel.value;
+  sel.innerHTML = devAllVendors().map(function (v) {
+    return '<option value="' + devEsc(v.id) + '">' + devEsc(v.name) + "</option>";
+  }).join("") + '<option value="__other">Other — type a vendor…</option>';
+  if (cur) sel.value = cur;
+}
+function devFillFilterVendorSelect() {
+  var sel = devEl("devVendor");
+  if (!sel) return;
+  var cur = sel.value;
+  sel.innerHTML = '<option value="">All vendors</option>' + devAllVendors().map(function (v) {
+    return '<option value="' + devEsc(v.id) + '">' + devEsc(v.name) + "</option>";
+  }).join("");
+  sel.value = cur || "";
+}
+function devShowAddForm(show) {
+  var panel = devEl("devAddPanel");
+  var btn = devEl("devAddBtn");
+  if (!panel) return;
+  panel.hidden = !show;
+  if (btn) btn.textContent = show ? "− Add a device" : "+ Add a device";
+  if (show) panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function devResetAddForm() {
+  ["devAddVendorOther", "devAddModel", "devAddFam", "devAddPorts", "devAddSpeed", "devAddTput",
+   "devAddPoe", "devAddStack", "devAddOs", "devAddMgmt", "devAddUse", "devAddNot", "devAddSrc",
+   "devAddNotes"].forEach(function (id) { var el = devEl(id); if (el) el.value = ""; });
+  var vsel = devEl("devAddVendor");
+  if (vsel) { vsel.value = ""; vsel.disabled = false; }
+  var msel = devEl("devAddModel");
+  if (msel) msel.disabled = false;
+  var wrap = devEl("devAddVendorOtherWrap");
+  if (wrap) wrap.hidden = true;
+  var hint = devEl("devAddEditHint");
+  if (hint) hint.hidden = true;
+  var title = devEl("devAddTitle");
+  if (title) title.innerHTML = 'Add a device <span class="hint">// saved to the vault — Supabase, category Devices</span>';
+  var saveBtn = devEl("devAddSaveBtn");
+  if (saveBtn) saveBtn.textContent = "Save device";
+  var dup = devEl("devAddDup");
+  if (dup) dup.hidden = true;
+  devEditingId = null;
+  devEditingDevice = null;
+  devAddDupConfirmed = false;
+  devAddSetStatus("");
+}
+function devOpenAddForm() {
+  devResetAddForm();
+  devShowAddForm(true);
+  var m = devEl("devAddModel");
+  if (m) setTimeout(function () { m.focus(); }, 350);
+}
+function devShowDupPanel(dup) {
+  var panel = devEl("devAddDup");
+  var msg = devEl("devAddDupMsg");
+  var editBtn = devEl("devAddDupEditBtn");
+  var saveBtn = devEl("devAddDupSaveBtn");
+  if (!panel || !msg) return;
+  if (dup.kind === "user") {
+    msg.textContent = "You already added “" + dup.device.model + "” — edit your existing entry instead, or save over it as a new version.";
+    if (editBtn) editBtn.hidden = false;
+    if (saveBtn) saveBtn.textContent = "Save as new version";
+  } else {
+    msg.textContent = "“" + dup.device.model + "” is already in the encyclopedia — save it as your own copy anyway?";
+    if (editBtn) editBtn.hidden = true;
+    if (saveBtn) saveBtn.textContent = "Save as my copy";
+  }
+  panel.hidden = false;
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function devEditUserDevice(id) {
+  var d = devUserDeviceById(id);
+  if (!d) return;
+  devResetAddForm();
+  devEditingId = d.id;
+  devEditingDevice = d;
+  var set = function (elId, val) { var el = devEl(elId); if (el) el.value = val || ""; };
+  devFillAddVendorSelect();
+  var vsel = devEl("devAddVendor");
+  if (vsel) { vsel.value = d.v; vsel.disabled = true; }
+  var wrap = devEl("devAddVendorOtherWrap");
+  if (wrap) wrap.hidden = true;
+  var msel = devEl("devAddModel");
+  if (msel) { msel.value = d.model; msel.disabled = true; }
+  set("devAddFam", d.fam);
+  set("devAddType", d.type);
+  set("devAddRole", d.role);
+  set("devAddPorts", d.ports);
+  set("devAddSpeed", d.speed);
+  set("devAddTput", d.tput);
+  set("devAddPoe", d.poe);
+  set("devAddStack", d.stack);
+  set("devAddOs", d.os);
+  set("devAddMgmt", d.mgmt);
+  set("devAddUse", d.use);
+  set("devAddNot", d.not);
+  set("devAddSrc", d.src);
+  set("devAddNotes", d.notes);
+  var hint = devEl("devAddEditHint");
+  if (hint) hint.hidden = false;
+  var title = devEl("devAddTitle");
+  if (title) title.innerHTML = "Edit device — " + devEsc(d.model) + ' <span class="hint">// saving creates a new version</span>';
+  var saveBtn = devEl("devAddSaveBtn");
+  if (saveBtn) saveBtn.textContent = "Save changes";
+  devShowAddForm(true);
+}
+function devDeleteUserDevice(id) {
+  var d = devUserDeviceById(id);
+  if (!d) return;
+  var panel = devEl("devDetail");
+  if (panel && devDetailId === id) { panel.hidden = true; devDetailId = null; }
+  /* The vault's own delete: tombstone row, Trash, restore — same path
+     as deleting a note (script.js softDeleteRow). */
+  if (typeof allPosts !== "undefined" && typeof softDeleteRow === "function") {
+    var row = null;
+    for (var i = 0; i < allPosts.length; i++) if (Number(allPosts[i].id) === d.rowId) { row = allPosts[i]; break; }
+    if (row) { softDeleteRow(row); return; }
+  }
+  /* Fallback when the vault delete is unavailable: tombstone directly. */
+  if (typeof insertNote === "function" && typeof tombstoneContent === "function") {
+    insertNote(devDeviceTitle(d), tombstoneContent(d.rowId), DEVICE_CATEGORY).then(function () {
+      if (typeof fetchPosts === "function") fetchPosts(); else mergeUserDevices();
+    });
+  } else {
+    devSetStatus("Vault delete is not available on this page load.", true);
+  }
+}
+/* Save the form. Returns { ok: true } on success, { ok: false, error }
+   on a validation/Supabase failure, or { ok: false, duplicate } when
+   the duplicate panel was shown and the user must choose first. */
+async function devSaveUserDevice() {
+  var v = devAddFormValues();
+  if (devEditingDevice) { /* identity is locked while editing */
+    v.v = devEditingDevice.v;
+    v.vendorName = devEditingDevice.vendorName;
+    v.model = devEditingDevice.model;
+  }
+  var errs = devValidateAddForm(v);
+  if (errs.length) { devAddSetStatus(errs.join(" "), true); return { ok: false, error: errs.join(" ") }; }
+  var dup = devFindDuplicate(v, devEditingId);
+  if (dup && !devAddDupConfirmed) {
+    devShowDupPanel(dup);
+    devAddSetStatus("That model already exists — choose below.", true);
+    return { ok: false, duplicate: dup };
+  }
+  if (typeof insertNote !== "function") {
+    devAddSetStatus("Vault note saving is not available on this page load.", true);
+    return { ok: false, error: "insertNote unavailable" };
+  }
+  var row = devDeviceToRow(v);
+  devAddSetStatus("Saving device to the vault…");
+  var res;
+  try { res = await insertNote(row.title, row.content, DEVICE_CATEGORY); }
+  catch (e) { res = { error: e }; }
+  if (res && res.error) {
+    devAddSetStatus("Could not save the device: " + (res.error.message || "Supabase error"), true);
+    return { ok: false, error: res.error.message || "Supabase error" };
+  }
+  var savedModel = v.model;
+  var wasEdit = !!devEditingId;
+  devResetAddForm();
+  devShowAddForm(false);
+  devSetStatus((wasEdit ? "Saved changes to “" : "Added “") + savedModel + "” to the Devices tab.");
+  if (typeof fetchPosts === "function") await fetchPosts();
+  else mergeUserDevices();
+  return { ok: true };
+}
+
 /* ---------- DOM wiring (initDevices) ---------- */
 function devEl(id) { return document.getElementById(id); }
 var devPlanner = { branch: [], campus: [], dc: [] };
@@ -435,7 +857,7 @@ function devSetStatus(msg, isError) {
 function devRenderChips() {
   var wrap = devEl("devVendorChips");
   if (!wrap) return;
-  wrap.innerHTML = VENDORS.map(function (v) {
+  wrap.innerHTML = devAllVendors().map(function (v) {
     var on = devFilters.vendor === v.id;
     return '<button type="button" class="dev-chip' + (on ? " active" : "") + '" data-vendor="' + devEsc(v.id) + '" title="' + devEsc(v.focus) + " — " + devEsc(devReportLabels(v)) + '">' + devEsc(v.name) + "</button>";
   }).join("");
@@ -454,9 +876,9 @@ function devRenderGrid() {
   var count = devEl("devCount");
   var empty = devEl("devEmpty");
   if (!grid) return;
-  var list = filterDevices(DEVICES, devFilters);
+  var list = filterDevices(devAllDevices(), devFilters);
   grid.innerHTML = list.map(renderDeviceCard).join("");
-  if (count) count.textContent = list.length + " device" + (list.length === 1 ? "" : "s") + " — " + VENDORS.length + " vendors";
+  if (count) count.textContent = list.length + " device" + (list.length === 1 ? "" : "s") + " — " + devAllVendors().length + " vendors";
   if (empty) empty.hidden = list.length !== 0;
   grid.querySelectorAll("[data-dev-detail]").forEach(function (b) {
     b.addEventListener("click", function () { devShowDetail(b.getAttribute("data-dev-detail")); });
@@ -474,6 +896,13 @@ function devShowDetail(id) {
   if (!d || !panel) return;
   panel.innerHTML = renderDeviceDetail(d);
   panel.hidden = false;
+  devDetailId = id;
+  panel.querySelectorAll("[data-dev-edit]").forEach(function (b) {
+    b.addEventListener("click", function () { devEditUserDevice(b.getAttribute("data-dev-edit")); });
+  });
+  panel.querySelectorAll("[data-dev-delete]").forEach(function (b) {
+    b.addEventListener("click", function () { devDeleteUserDevice(b.getAttribute("data-dev-delete")); });
+  });
   panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 function devToggleCompare(id) {
@@ -531,13 +960,35 @@ function devPlannerEmpty() {
 }
 function initDevices() {
   if (!devEl("devices")) return; // not the devices page — no-op
-  var vsel = devEl("devVendor");
-  if (vsel) {
-    vsel.innerHTML = '<option value="">All vendors</option>' + VENDORS.map(function (v) {
-      return '<option value="' + devEsc(v.id) + '">' + devEsc(v.name) + "</option>";
-    }).join("");
-  }
+  devFillFilterVendorSelect();
+  devFillAddVendorSelect();
   var on = function (id, ev, fn) { var el = devEl(id); if (el) el.addEventListener(ev, fn); };
+  on("devAddBtn", "click", function () {
+    var p = devEl("devAddPanel");
+    if (p) devShowAddForm(p.hidden);
+  });
+  on("devAddVendor", "change", function (e) {
+    var wrap = devEl("devAddVendorOtherWrap");
+    if (wrap) wrap.hidden = e.target.value !== "__other";
+  });
+  on("devAddCancelBtn", "click", function () { devResetAddForm(); devShowAddForm(false); });
+  on("devAddSaveBtn", "click", function () { devSaveUserDevice(); });
+  on("devAddDupSaveBtn", "click", function () {
+    devAddDupConfirmed = true;
+    var p = devEl("devAddDup");
+    if (p) p.hidden = true;
+    devSaveUserDevice();
+  });
+  on("devAddDupEditBtn", "click", function () {
+    var dup = devFindDuplicate(devAddFormValues(), devEditingId);
+    var p = devEl("devAddDup");
+    if (p) p.hidden = true;
+    if (dup && dup.kind === "user") devEditUserDevice(dup.device.id);
+  });
+  devResetAddForm(); /* fresh form; the panel stays hidden until opened */
+  if ((location.hash || "") === "#add-device") devOpenAddForm();
+  mergeUserDevices(); /* defensive: Supabase rows may already be in allPosts */
+  devRenderChips();
   on("devSearch", "input", function (e) { devFilters.q = e.target.value; devRenderGrid(); });
   on("devVendor", "change", function (e) { devFilters.vendor = e.target.value; devRenderChips(); devRenderGrid(); });
   on("devType", "change", function (e) { devFilters.type = e.target.value; devRenderGrid(); });

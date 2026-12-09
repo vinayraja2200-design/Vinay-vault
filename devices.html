@@ -64,6 +64,63 @@ try {
   <h2><span class="prompt">&gt;_</span> DEVICES <span class="section-tag">// the encyclopedia — every vendor, every box, what it is (and is not) for</span></h2>
   <p class="section-subtitle">Routers, switches, firewalls and wireless gear from the vendors Gartner and Forrester actually rank — each model with its role, key specs and what it is NOT for, so you can plan an organisation's architecture without guessing. Specs are verified against the vendor's own datasheet; anything that could not be verified is marked <strong>unverified</strong> instead of guessed. Pick devices into the planner below to build a branch, campus and data-centre stack, compare models side by side, then save the stack as a vault note or send it to Network Maps.</p>
 
+  <div class="editor-actions">
+    <button type="button" id="devAddBtn" class="btn primary small">+ Add a device</button>
+  </div>
+
+  <div class="editor-panel dev-add-panel" id="devAddPanel" hidden>
+    <h3 id="devAddTitle">Add a device <span class="hint">// saved to the vault — Supabase, category Devices</span></h3>
+    <p class="hint" id="devAddEditHint" hidden>Editing — vendor and model are locked (they are the device's identity). Saving writes a new version; the old one stays in History like a note.</p>
+    <div class="form-row"><label for="devAddVendor">Vendor *</label><select id="devAddVendor" required></select></div>
+    <div class="form-row" id="devAddVendorOtherWrap" hidden><label for="devAddVendorOther">Vendor name *</label><input id="devAddVendorOther" type="text" placeholder="e.g. HPE Aruba" maxlength="100" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddModel">Model *</label><input id="devAddModel" type="text" placeholder="e.g. Catalyst 9300-48UXM" maxlength="120" autocomplete="off" required></div>
+    <div class="form-row"><label for="devAddFam">Family / series</label><input id="devAddFam" type="text" placeholder="e.g. Catalyst 9300" maxlength="120" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddType">Device type</label><select id="devAddType">
+      <option value="switch">Switch</option>
+      <option value="router">Router</option>
+      <option value="firewall">Firewall</option>
+      <option value="wireless">Wireless</option>
+      <option value="dpu">DPU / SmartNIC</option>
+      <option value="video">Video / access</option>
+      <option value="naas">NaaS platform</option>
+    </select></div>
+    <div class="form-row"><label for="devAddRole">Role</label><select id="devAddRole">
+      <option value="access">Access</option>
+      <option value="wan">WAN edge</option>
+      <option value="core">Core</option>
+      <option value="distribution">Distribution</option>
+      <option value="dc-leaf">DC leaf</option>
+      <option value="dc-spine">DC spine</option>
+      <option value="firewall">Firewall</option>
+      <option value="wlan">WLAN</option>
+      <option value="radio">Mission-critical radio</option>
+      <option value="video">Video security</option>
+    </select></div>
+    <div class="form-row"><label for="devAddPorts">Ports</label><input id="devAddPorts" type="text" placeholder="e.g. 48x 1/10G + 8x 25G uplinks" maxlength="200" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddSpeed">Port speed</label><input id="devAddSpeed" type="text" placeholder="e.g. 10G / 25G" maxlength="100" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddTput">Throughput</label><input id="devAddTput" type="text" placeholder="e.g. 256 Gbps" maxlength="100" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddPoe">PoE budget</label><input id="devAddPoe" type="text" placeholder="e.g. 740W PoE+ (or “none”)" maxlength="100" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddStack">Stacking</label><input id="devAddStack" type="text" placeholder="e.g. StackWise-480, up to 8" maxlength="120" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddOs">OS</label><input id="devAddOs" type="text" placeholder="e.g. IOS XE 17.12" maxlength="120" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddMgmt">Management</label><input id="devAddMgmt" type="text" placeholder="e.g. Catalyst Center, CLI, API" maxlength="200" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddUse">What it is for</label><textarea id="devAddUse" rows="2" placeholder="One line — where this box fits in an architecture"></textarea></div>
+    <div class="form-row"><label for="devAddNot">What it is NOT for</label><textarea id="devAddNot" rows="2" placeholder="One line — where it does NOT fit"></textarea></div>
+    <div class="form-row"><label for="devAddSrc">Source URL</label><input id="devAddSrc" type="url" placeholder="https://… datasheet or product page" maxlength="500" autocomplete="off"></div>
+    <div class="form-row"><label for="devAddNotes">Your notes</label><textarea id="devAddNotes" rows="3" placeholder="Anything you want to remember about this box"></textarea></div>
+    <div class="dev-add-dup" id="devAddDup" hidden>
+      <p id="devAddDupMsg" role="alert"></p>
+      <div class="editor-actions">
+        <button type="button" id="devAddDupEditBtn" class="btn secondary small">Edit existing</button>
+        <button type="button" id="devAddDupSaveBtn" class="btn primary small">Save as my copy</button>
+      </div>
+    </div>
+    <div class="editor-actions">
+      <button type="button" id="devAddSaveBtn" class="btn primary small">Save device</button>
+      <button type="button" id="devAddCancelBtn" class="btn ghost small">Cancel</button>
+    </div>
+    <p class="form-status" id="devAddStatus" aria-live="polite"></p>
+  </div>
+
   <div class="devices-filters">
     <input type="search" id="devSearch" placeholder="Search devices — e.g. Catalyst 9300, 100G, PoE…" aria-label="Search devices" />
     <select id="devVendor" aria-label="Filter by vendor"><option value="">All vendors</option></select>
