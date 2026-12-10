@@ -61,13 +61,15 @@ try {
 
 <!-- ======================= NEWS ======================= -->
 <section class="section news-section" id="news">
-  <h2><span class="prompt">&gt;_</span> NEWS <span class="section-tag">// live from Hacker News — tech + networking, updated as it happens</span></h2>
-  <p class="section-subtitle">The Hacker News front page, a networking-filtered feed (BGP, SD-WAN, firewalls, CVEs, Wi-Fi and the rest), and full search — live from the HN Algolia API, no key needed. Every story opens in a new browser tab. Vendor security advisories are curated links below: those pages are the live source, this page just points at them.</p>
+  <h2><span class="prompt">&gt;_</span> NEWS <span class="section-tag">// top tech, hacking, vulnerabilities &amp; new tech — live from HN, dev.to and NVD</span></h2>
+  <p class="section-subtitle">Four live feeds, no key needed: <strong>Top Tech</strong> (Hacker News front page + dev.to top articles), <strong>Hacking &amp; Security</strong> (breaches, ransomware, exploits, CVEs + dev.to security), <strong>Vulnerabilities</strong> (CVEs published in the last 7 days, straight from the NVD API, with CVSS score and severity), and <strong>New Tech</strong> (AI, quantum, chips, 6G, Wi-Fi, robotics, space). Every story opens in a new browser tab. Vendor security advisories and the CISA Known Exploited Vulnerabilities catalog are curated links below: those pages are the live source, this page just points at them.</p>
 
   <div class="news-toolbar">
     <div class="news-view-toggle" role="group" aria-label="News view">
-      <button type="button" id="newsViewFront" class="btn small news-view-btn mode-active" data-news-view="front" aria-pressed="true">Front Page</button>
-      <button type="button" id="newsViewNet" class="btn small news-view-btn" data-news-view="network" aria-pressed="false">Networking</button>
+      <button type="button" id="newsViewTop" class="btn small news-view-btn mode-active" data-news-view="top" aria-pressed="true">Top Tech</button>
+      <button type="button" id="newsViewSec" class="btn small news-view-btn" data-news-view="security" aria-pressed="false">Hacking &amp; Security</button>
+      <button type="button" id="newsViewVuln" class="btn small news-view-btn" data-news-view="vuln" aria-pressed="false">Vulnerabilities</button>
+      <button type="button" id="newsViewNew" class="btn small news-view-btn" data-news-view="newtech" aria-pressed="false">New Tech</button>
       <button type="button" id="newsViewSearch" class="btn small news-view-btn" data-news-view="search" aria-pressed="false">Search</button>
     </div>
     <button type="button" id="newsRefreshBtn" class="btn secondary small">&#8635; Refresh</button>
@@ -85,6 +87,7 @@ try {
 
   <h3 class="subheading">Vendor security advisories <span class="hint">// curated links — open the live page</span></h3>
   <div class="news-advisories">
+    <article class="news-adv news-adv-kev"><h4><a href="https://www.cisa.gov/known-exploited-vulnerabilities-catalog" target="_blank" rel="noopener">CISA KEV &#8599;</a></h4><p>Known Exploited Vulnerabilities — the must-patch list. Opens externally: CISA doesn't allow loading it inside this page.</p></article>
     <article class="news-adv"><h4><a href="https://sec.cloudapps.cisco.com/security/center/publicationListing.x" target="_blank" rel="noopener">Cisco &#8599;</a></h4><p>PSIRT advisories, sorted by severity.</p></article>
     <article class="news-adv"><h4><a href="https://www.fortiguard.com/psirt" target="_blank" rel="noopener">Fortinet &#8599;</a></h4><p>FortiGuard PSIRT advisories.</p></article>
     <article class="news-adv"><h4><a href="https://security.paloaltonetworks.com/" target="_blank" rel="noopener">Palo Alto Networks &#8599;</a></h4><p>PAN-OS + Prisma advisories.</p></article>
@@ -92,7 +95,7 @@ try {
     <article class="news-adv"><h4><a href="https://www.arista.com/en/support/advisories-notices" target="_blank" rel="noopener">Arista Networks &#8599;</a></h4><p>PSIRT advisories, newest first.</p></article>
     <article class="news-adv"><h4><a href="https://support.checkpoint.com/security-advisories" target="_blank" rel="noopener">Check Point &#8599;</a></h4><p>Security advisories, no login needed.</p></article>
   </div>
-  <p class="hint">Advisory pages are fetched live by the vendor sites themselves — this page links out rather than promising an RSS feed that would need a proxy server.</p>
+  <p class="hint">Advisory pages and the CISA KEV catalog are fetched live by their own sites — this page links out rather than promising an RSS feed that would need a proxy server. Same for CISA KEV, Lobsters and Reddit: they don't send the CORS header a browser fetch needs, so they stay as outbound links.</p>
 </section>
 
 <footer>

@@ -1504,6 +1504,8 @@ html[data-theme="brutalist"] .dev-chip, html[data-theme="brutalist"] .dev-add-pa
 html[data-theme="brutalist"] .dev-add-dup, html[data-theme="brutalist"] .dev-you-note { border-width: 3px; }
 
 /* ---------- News (Hacker News live feed) ---------- */
+/* v2: four feeds — HN + dev.to stories, NVD CVEs. Source badges and
+   severity badges use theme tokens only, so they read in all 10 themes. */
 .news-toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .news-view-toggle { display: flex; gap: 6px; flex-wrap: wrap; }
 .news-view-btn.mode-active { background: var(--green); color: var(--on-green); border-color: var(--green); }
@@ -1519,6 +1521,13 @@ html[data-theme="brutalist"] .dev-add-dup, html[data-theme="brutalist"] .dev-you
 .news-item h3 a:hover { color: var(--green); text-decoration: underline; }
 .news-meta { margin: 0; font-size: 13px; color: var(--muted); }
 .news-meta a { color: var(--green); }
+.news-src { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; margin-right: 4px; border: 1px solid var(--line-bright); border-radius: var(--field-radius); color: var(--cyan); vertical-align: 1px; }
+.news-desc { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.cve-sev { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; margin-right: 4px; border: 1px solid currentColor; border-radius: var(--field-radius); }
+.cve-sev.sev-crit, .cve-sev.sev-high { color: var(--red); }
+.cve-sev.sev-med { color: var(--amber); }
+.cve-sev.sev-low { color: var(--green); }
+.cve-sev.sev-none { color: var(--muted); }
 .news-advisories { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
 @media (max-width: 900px) { .news-advisories { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 640px) { .news-advisories { grid-template-columns: 1fr; } }
@@ -1530,4 +1539,5 @@ html[data-theme="brutalist"] .dev-add-dup, html[data-theme="brutalist"] .dev-you
 .news-adv h4 a { color: var(--green); text-decoration: none; }
 .news-adv h4 a:hover { text-decoration: underline; }
 .news-adv p { margin: 0; font-size: 13px; color: var(--muted); }
+.news-adv-kev { border-left: 3px solid var(--amber); }
 html[data-theme="brutalist"] .news-item, html[data-theme="brutalist"] .news-adv { border-width: 3px; }
