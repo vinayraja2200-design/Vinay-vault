@@ -392,6 +392,7 @@ async function fetchPosts() {
   renderImagesList();
   renderTrashList();
   if (typeof mergeUserDevices === "function") mergeUserDevices(); // user-added devices into the encyclopedia
+  if (typeof renderBriefingExtras === "function") renderBriefingExtras(); // home briefing heatmap from synced rows
   updateStats();
   logActivity("[+] vault synced — " + latestNotes().length + " note" + (latestNotes().length === 1 ? "" : "s") + " + " + latestMaps().length + " map" + (latestMaps().length === 1 ? "" : "s") + " + " + latestImages().length + " image" + (latestImages().length === 1 ? "" : "s") + " loaded from Supabase");
   if (!hashRouted) { hashRouted = true; routeFromHash(); }
@@ -984,7 +985,8 @@ function buildCategoryUI() {
       '<a href="topics.html" target="_blank" rel="noopener" class="topics-tile">Topics</a>' +
       '<a href="tools.html" target="_blank" rel="noopener" class="topics-tile">Lab Tools</a>' +
       '<a href="devices.html" target="_blank" rel="noopener" class="topics-tile">Devices</a>' +
-      '<a href="news.html" target="_blank" rel="noopener" class="topics-tile">News</a>';
+      '<a href="news.html" target="_blank" rel="noopener" class="topics-tile">News</a>' +
+      '<a href="cheatsheets.html" target="_blank" rel="noopener" class="topics-tile">CLI Cheat Sheets</a>';
   }
   fillTopicSelect($("postCategory"));
   fillTopicSelect($("qcCategory"));
@@ -2341,6 +2343,7 @@ const PALETTE_COMMANDS = [
   { tag: "go", label: "Go to Lab Tools", run: () => window.open(pageUrl("tools.html"), "_blank") },
   { tag: "go", label: "Go to Devices", run: () => window.open(pageUrl("devices.html"), "_blank") },
   { tag: "go", label: "Go to News", run: () => window.open(pageUrl("news.html"), "_blank") },
+  { tag: "go", label: "Go to CLI Cheat Sheets", run: () => window.open(pageUrl("cheatsheets.html"), "_blank") },
   { tag: "new", label: "New Intel — capture a concept to the vault", run: () => {
     if (IS_HOME) { scrollToId("quick-capture"); setTimeout(() => { const q = $("qcTitle"); if (q) q.focus(); }, 400); }
     else window.open(pageUrl("index.html", "#quick-capture"), "_blank");

@@ -46,6 +46,7 @@ try {
     <a href="tools.html" target="_blank" rel="noopener">~/lab-tools</a>
     <a href="devices.html" target="_blank" rel="noopener">~/devices</a>
     <a href="news.html" target="_blank" rel="noopener">~/news</a>
+    <a href="cheatsheets.html" target="_blank" rel="noopener">~/cheat-sheets</a>
     <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
     <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
   </nav>
@@ -62,7 +63,7 @@ try {
 <!-- ======================= LAB TOOLS ======================= -->
 <section class="section tools-section" id="tools">
   <h2><span class="prompt">&gt;_</span> LAB TOOLS <span class="section-tag">// senior kit — runs 100% in your browser, nothing leaves the machine</span></h2>
-  <p class="section-subtitle">Subnet and VLSM planning, port lookup with nmap notes, hash identification with hashcat modes, encode/decode and JWT inspection, password and passphrase generation, an nmap command builder, and a regex tester for log and SIEM parsing. No server calls — safe to use on a live engagement.</p>
+  <p class="section-subtitle">Subnet and VLSM planning, port lookup with nmap notes, hash identification with hashcat modes, encode/decode and JWT inspection, password and passphrase generation, an nmap command builder, a regex tester for log and SIEM parsing, and a Wireshark display-filter builder. No server calls — safe to use on a live engagement.</p>
   <div class="tools-grid">
 
     <article class="tool-panel" id="tool-subnet">
@@ -232,8 +233,31 @@ try {
       <button type="button" class="btn ghost small tool-copy" data-copy="regexResult">⧉ Copy result</button>
     </article>
 
+
+    <article class="tool-panel" id="tool-wireshark">
+      <h3>Wireshark display-filter builder</h3>
+      <p class="hint">Pick the fields — get a display filter ready to paste into Wireshark. Leave a field blank to skip it.</p>
+      <div class="form-row two-col">
+        <div><label for="wsProtocol">Protocol</label><select id="wsProtocol"><option value="">Any</option><option value="tcp">TCP</option><option value="udp">UDP</option><option value="icmp">ICMP</option><option value="dns">DNS</option><option value="http">HTTP</option><option value="tls">TLS</option><option value="arp">ARP</option><option value="bgp">BGP</option><option value="ospf">OSPF</option><option value="dhcp">DHCP</option><option value="ssh">SSH</option></select></div>
+        <div><label for="wsPort">Port</label><input id="wsPort" type="number" min="1" max="65535" placeholder="443" autocomplete="off"></div>
+      </div>
+      <div class="form-row two-col">
+        <div><label for="wsSrc">Source IP</label><input id="wsSrc" type="text" placeholder="10.0.0.5" autocomplete="off" spellcheck="false"></div>
+        <div><label for="wsDst">Destination IP</label><input id="wsDst" type="text" placeholder="8.8.8.8" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <div class="form-row"><label for="wsText">Contains text (optional)</label><input id="wsText" type="text" placeholder="e.g. password, GET, example.com" autocomplete="off" spellcheck="false"></div>
+      <div class="tool-checks">
+        <label><input type="checkbox" id="wsSynOnly"> TCP SYN only (new connections)</label>
+        <label><input type="checkbox" id="wsErrors"> errors only (retransmissions / resets)</label>
+      </div>
+      <button type="button" class="btn primary" id="wsBuildBtn">Build filter</button>
+      <p class="form-status error" id="wsErr"></p>
+      <div class="tool-result" id="wsResult" aria-live="polite"></div>
+      <button type="button" class="btn ghost small tool-copy" data-copy="wsResult">⧉ Copy filter</button>
+    </article>
+
   </div>
-  <p class="hint">All seven tools run entirely in your browser — no data is sent anywhere, and nothing is saved to the vault. Copy buttons grab the result text for your terminal or notes.</p>
+  <p class="hint">All eight tools run entirely in your browser — no data is sent anywhere, and nothing is saved to the vault. Copy buttons grab the result text for your terminal or notes.</p>
 </section>
 
 <footer>
@@ -327,6 +351,8 @@ try {
 <script src="tools.js"></script>
 <script src="devices.js"></script>
 <script src="news.js"></script>
+<script src="cheatsheets.js"></script>
+<script src="briefing.js"></script>
 <script src="script.js"></script>
 </body>
 </html>

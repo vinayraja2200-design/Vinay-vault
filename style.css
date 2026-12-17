@@ -1541,3 +1541,64 @@ html[data-theme="brutalist"] .dev-add-dup, html[data-theme="brutalist"] .dev-you
 .news-adv p { margin: 0; font-size: 13px; color: var(--muted); }
 .news-adv-kev { border-left: 3px solid var(--amber); }
 html[data-theme="brutalist"] .news-item, html[data-theme="brutalist"] .news-adv { border-width: 3px; }
+
+/* ---------- Daily Briefing + activity heatmap (home) ---------- */
+.brief-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.brief-card {
+  background: var(--panel); border: var(--border-w) solid var(--line);
+  border-radius: var(--radius); padding: 12px 14px;
+}
+.brief-card-wide { grid-column: 1 / -1; }
+.brief-card h3 { margin: 0 0 6px; font-size: 15px; }
+.brief-body { margin: 0; font-size: 14px; }
+.brief-body a { color: var(--green); text-decoration: none; }
+.brief-body a:hover { text-decoration: underline; }
+.brief-meta { color: var(--muted); font-size: 13px; }
+.brief-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.brief-chip {
+  display: inline-block; font-size: 13px; padding: 4px 10px;
+  border: 1px solid var(--line-bright); border-radius: var(--field-radius); color: var(--ink);
+}
+.brief-chip strong { color: var(--green); }
+.brief-chip-soon { border-color: var(--amber); }
+.brief-chip-soon strong { color: var(--amber); }
+.brief-chip-crit { border-color: var(--red); }
+.brief-chip-crit strong { color: var(--red); }
+.brief-chip-past { opacity: 0.55; }
+.brief-chip-past strong { color: var(--muted); }
+.brief-heatmap {
+  display: grid; grid-template-rows: repeat(7, 11px); grid-auto-flow: column;
+  grid-auto-columns: 11px; gap: 3px; overflow-x: auto; padding-bottom: 4px;
+}
+.heat-cell { width: 11px; height: 11px; border-radius: 2px; background: var(--panel2); border: 1px solid var(--line); }
+.heat-1 { background: rgba(var(--accent-rgb), 0.25); }
+.heat-2 { background: rgba(var(--accent-rgb), 0.45); }
+.heat-3 { background: rgba(var(--accent-rgb), 0.7); }
+.heat-4 { background: var(--green); }
+.heat-future { opacity: 0.25; }
+@media (max-width: 760px) { .brief-grid { grid-template-columns: 1fr; } }
+html[data-theme="brutalist"] .brief-card { border-width: 3px; }
+html[data-theme="brutalist"] .heat-cell { border-radius: 0; }
+
+/* ---------- CLI Cheat Sheets ---------- */
+.cheat-toolbar { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.cheat-vendor-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.cheat-vendor-btn.mode-active { background: var(--green); color: var(--on-green); border-color: var(--green); }
+.cheat-tab-count { opacity: 0.75; font-size: 11px; }
+.cheat-toolbar select { width: auto; margin-bottom: 0; }
+.cheat-search-row { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
+.cheat-search-row input[type="search"] { flex: 1 1 auto; margin-bottom: 0; }
+.cheat-list { display: flex; flex-direction: column; gap: 8px; }
+.cheat-item {
+  display: flex; justify-content: space-between; gap: 14px;
+  background: var(--panel); border: var(--border-w) solid var(--line);
+  border-radius: var(--radius); padding: 10px 14px;
+}
+.cheat-main { min-width: 0; }
+.cheat-cmd { font-size: 14px; color: var(--green-soft); word-break: break-word; }
+.cheat-desc { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+.cheat-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; }
+.cheat-vendor { font-size: 11px; font-weight: 700; color: var(--cyan); white-space: nowrap; }
+.cheat-cat { font-size: 11px; color: var(--faint); white-space: nowrap; }
+html[data-theme="brutalist"] .cheat-item { border-width: 3px; }
+

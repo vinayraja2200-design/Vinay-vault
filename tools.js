@@ -655,6 +655,36 @@ function testRegex(pattern, flags, sample) {
   return { results, total };
 }
 
+/* ---------- 8. Wireshark display-filter builder ---------- */
+/* Pure: opts {protocol, port, src, dst, text, synOnly, errorsOnly}
+   -> {filter} or {error}. IPs are validated as dotted quads. */
+function buildWiresharkFilter(opts) {
+  const o = opts || {};
+  const parts = [];
+  const proto = String(o.protocol || "").trim().toLowerCase();
+  if (proto) parts.push(proto);
+  const ipOk = s => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && s.split(".").every(n => Number(n) <= 255);
+  const srcIp = String(o.src || "").trim();
+  const dstIp = String(o.dst || "").trim();
+  if (srcIp && !ipOk(srcIp)) return { error: "Source IP is not a valid IPv4 address." };
+  if (dstIp && !ipOk(dstIp)) return { error: "Destination IP is not a valid IPv4 address." };
+  if (srcIp) parts.push("ip.src == " + srcIp);
+  if (dstIp) parts.push("ip.dst == " + dstIp);
+  const port = String(o.port || "").trim();
+  if (port) {
+    const n = Number(port);
+    if (!Number.isInteger(n) || n < 1 || n > 65535) return { error: "Port must be a whole number between 1 and 65535." };
+    const layer = proto === "udp" || proto === "dns" || proto === "dhcp" ? "udp" : "tcp";
+    parts.push(layer + ".port == " + n);
+  }
+  if (o.synOnly) parts.push("tcp.flags.syn == 1 && tcp.flags.ack == 0");
+  if (o.errorsOnly) parts.push("(tcp.analysis.retransmission || tcp.flags.reset == 1)");
+  const text = String(o.text || "").trim();
+  if (text) parts.push('frame contains "' + text.replace(/"/g, "") + '"');
+  if (!parts.length) return { error: "Pick at least one field — protocol, IP, port or text." };
+  return { filter: parts.join(" && ") };
+}
+
 /* ---------- DOM wiring (initTools) ---------- */
 function toolEl(id) { return document.getElementById(id); }
 function toolVal(id) { const el = toolEl(id); return el ? el.value : ""; }
@@ -899,6 +929,17 @@ function initTools() {
       return "<div class=\"tool-code-line\">" + out + "</div>";
     }).join("");
     setResult("regexResult", html + "<p class=\"hint\">" + r.total + " match" + (r.total === 1 ? "" : "es") + " across " + r.results.length + " line(s).</p>");
+  });
+  /* 8 — Wireshark display-filter builder */
+  on("wsBuildBtn", "click", () => {
+    setError("wsErr", "");
+    const r = buildWiresharkFilter({
+      protocol: toolVal("wsProtocol"), port: toolVal("wsPort"),
+      src: toolVal("wsSrc"), dst: toolVal("wsDst"), text: toolVal("wsText"),
+      synOnly: toolChecked("wsSynOnly"), errorsOnly: toolChecked("wsErrors"),
+    });
+    if (r.error) { setError("wsErr", r.error); setResult("wsResult", ""); return; }
+    setResult("wsResult", escHtml(r.filter));
   });
 }
 document.addEventListener("DOMContentLoaded", initTools);

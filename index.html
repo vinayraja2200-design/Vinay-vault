@@ -46,6 +46,7 @@ try {
     <a href="tools.html" target="_blank" rel="noopener">~/lab-tools</a>
     <a href="devices.html" target="_blank" rel="noopener">~/devices</a>
     <a href="news.html" target="_blank" rel="noopener">~/news</a>
+    <a href="cheatsheets.html" target="_blank" rel="noopener">~/cheat-sheets</a>
     <a href="trash.html" target="_blank" rel="noopener">~/trash</a>
     <a href="notes.html#new" target="_blank" rel="noopener">~/write</a>
   </nav>
@@ -92,6 +93,30 @@ try {
       <p class="syslog-label">// ACTIVITY LOG</p>
       <p id="activityLog" class="syslog-line">$ vault online — awaiting input_</p>
     </div>
+  </div>
+</section>
+
+<!-- ======================= DAILY BRIEFING ======================= -->
+<section class="section briefing-section" id="briefing">
+  <h2><span class="prompt">&gt;_</span> DAILY BRIEFING <span class="section-tag">// <span id="briefDate">today</span></span></h2>
+  <div class="brief-grid">
+    <article class="brief-card">
+      <h3>&#128293; Top tech story <span class="hint">// Hacker News</span></h3>
+      <p id="briefHn" class="brief-body">Loading top story…</p>
+    </article>
+    <article class="brief-card">
+      <h3>&#128737;&#65039; Top CVE this week <span class="hint">// NVD, highest CVSS</span></h3>
+      <p id="briefCve" class="brief-body">Loading vulnerabilities…</p>
+    </article>
+    <article class="brief-card brief-card-wide">
+      <h3>&#9200; Deadlines</h3>
+      <div id="briefCountdowns" class="brief-chips"></div>
+    </article>
+    <article class="brief-card brief-card-wide">
+      <h3>&#128200; Vault activity <span class="hint">// every save, last 26 weeks</span></h3>
+      <div id="briefHeatmap" class="brief-heatmap" aria-label="Vault activity heatmap"></div>
+      <p id="briefHeatMeta" class="hint">Syncing vault activity…</p>
+    </article>
   </div>
 </section>
 
@@ -345,6 +370,8 @@ try {
 <script src="tools.js"></script>
 <script src="devices.js"></script>
 <script src="news.js"></script>
+<script src="cheatsheets.js"></script>
+<script src="briefing.js"></script>
 <script src="script.js"></script>
 </body>
 </html>
