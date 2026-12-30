@@ -123,7 +123,7 @@ try {
     <input type="text" id="postTitle" placeholder="e.g. Palo Alto Panorama: pushing a policy that actually sticks" maxlength="200" required />
     <label for="postCategory">Category</label>
     <select id="postCategory"></select>
-    <label for="postBody">Body <span class="hint">(plain text — blank lines make new paragraphs, lines starting with # become headings, lines starting with - become bullets)</span></label>
+    <label for="postBody">Body <span class="hint">(select text and hit Bold, Highlight or Colour — it changes right here, like Word; no HTML to look at)</span></label>
     <div class="fmt-toolbar" role="toolbar" aria-label="Format text" data-fmt-for="postBody">
       <div class="fmt-group">
         <button type="button" class="fmt-btn" data-fmt="bold" title="Bold (Ctrl+B)" aria-pressed="false"><b>B</b></button>
@@ -158,11 +158,11 @@ try {
       <div class="fmt-group">
         <span class="fmt-label">Highlight</span>
         <span class="fmt-swatches" data-fmt-swatches="highlight">
-          <button type="button" class="fmt-swatch" data-fmt-color="#fff176" style="--sw:#fff176" title="Highlight yellow" aria-label="Highlight yellow"></button>
-          <button type="button" class="fmt-swatch" data-fmt-color="#a5d6a7" style="--sw:#a5d6a7" title="Highlight green" aria-label="Highlight green"></button>
-          <button type="button" class="fmt-swatch" data-fmt-color="#f8bbd0" style="--sw:#f8bbd0" title="Highlight pink" aria-label="Highlight pink"></button>
-          <button type="button" class="fmt-swatch" data-fmt-color="#bbdefb" style="--sw:#bbdefb" title="Highlight blue" aria-label="Highlight blue"></button>
-          <button type="button" class="fmt-swatch" data-fmt-color="#ffe0b2" style="--sw:#ffe0b2" title="Highlight orange" aria-label="Highlight orange"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#ffee58" style="--sw:#ffee58" title="Highlight yellow" aria-label="Highlight yellow"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#9ccc65" style="--sw:#9ccc65" title="Highlight green" aria-label="Highlight green"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#f48fb1" style="--sw:#f48fb1" title="Highlight pink" aria-label="Highlight pink"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#64b5f6" style="--sw:#64b5f6" title="Highlight blue" aria-label="Highlight blue"></button>
+          <button type="button" class="fmt-swatch" data-fmt-color="#ffb74d" style="--sw:#ffb74d" title="Highlight orange" aria-label="Highlight orange"></button>
           <button type="button" class="fmt-swatch fmt-swatch-none" data-fmt-color="" title="No highlight" aria-label="No highlight">&#10005;</button>
         </span>
       </div>
@@ -181,7 +181,7 @@ try {
         <button type="button" class="fmt-btn fmt-clear" data-fmt="clear" title="Clear formatting">&#10005; Clear</button>
       </div>
     </div>
-    <textarea id="postBody" placeholder="Write what you learned..." rows="12" required></textarea>
+    <div id="postBody" class="rich-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Body" data-placeholder="Write what you learned... Select any text and hit Bold or a colour above — it changes right here, like Word."></div>
 
     <div class="editor-toolbar">
       <button type="button" id="addSectionBtn" class="btn ghost small">+ Add section</button>

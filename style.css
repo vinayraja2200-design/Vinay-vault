@@ -1056,13 +1056,14 @@ details.note-section summary:hover { color: var(--green-soft); }
 }
 .fmt-swatches { display: inline-flex; align-items: center; gap: 5px; }
 .fmt-swatch {
-  width: 26px; height: 26px; min-width: 26px; padding: 0; cursor: pointer;
-  border-radius: 50%; border: var(--border-w) solid var(--line-bright); background: var(--sw);
+  width: 32px; height: 32px; min-width: 32px; padding: 0; cursor: pointer;
+  border-radius: 50%; border: 2px solid rgba(0,0,0,0.45); background: var(--sw);
+  box-shadow: 0 0 0 1px var(--line-bright), inset 0 0 0 2px rgba(255,255,255,0.35);
   transition: transform var(--speed) var(--ease);
 }
 .fmt-swatch:hover { transform: scale(1.15); }
 .fmt-swatch-none {
-  width: auto; height: 26px; padding: 0 7px; border-radius: var(--btn-radius);
+  width: auto; height: 32px; padding: 0 9px; border-radius: var(--btn-radius);
   background: transparent; color: var(--muted); font-size: 12px;
   display: inline-flex; align-items: center; justify-content: center;
 }
@@ -1071,6 +1072,29 @@ details.note-section summary:hover { color: var(--green-soft); }
   .fmt-toolbar { gap: 8px; padding: 8px; }
   .fmt-select { max-width: 96px; }
 }
+
+/* Rich editor (Word-like): the body boxes are contenteditable, so Bold /
+   Highlight / Colour change the text in place — no HTML tags on show.
+   Rectangular field, theme tokens, same focus ring as the textareas. */
+.rich-editor {
+  width: 100%; min-height: 240px; padding: 12px 14px; margin-bottom: 14px;
+  border-radius: var(--field-radius); border: var(--border-w) solid var(--line-bright);
+  background: var(--input-bg); color: var(--ink); font-size: 15px; line-height: 1.55;
+  overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+}
+.rich-editor-short { min-height: 150px; }
+.rich-editor:focus { outline: none; border-color: var(--green); box-shadow: 0 0 0 1px var(--green), 0 0 16px rgba(var(--accent-rgb),0.25); }
+.rich-editor.is-empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
+.rich-editor p { margin: 0 0 8px; }
+.rich-editor h2 { margin: 14px 0 6px; font-size: 19px; color: var(--cyan); }
+.rich-editor h3 { margin: 12px 0 6px; font-size: 17px; color: var(--cyan); }
+.rich-editor ul, .rich-editor ol { margin: 6px 0 10px 22px; }
+.rich-editor li { margin: 3px 0; }
+.rich-editor li::marker { color: var(--green); }
+.rich-editor mark { color: #111; padding: 0 2px; border-radius: 2px; }
+.rich-editor img { max-width: 100%; height: auto; border-radius: var(--radius); }
+.rich-editor a { color: var(--cyan); }
+
 .editor-panel {
   background: var(--panel2); border: 1px dashed var(--line-bright); border-radius: var(--radius);
   padding: 18px; margin-bottom: 16px;

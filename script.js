@@ -1726,7 +1726,8 @@ function appendToBody(text) {
   const cur = ta.value;
   ta.value = (cur && !cur.endsWith("\n") ? cur + "\n" : cur) + text;
   ta.focus();
-  ta.setSelectionRange(ta.value.length, ta.value.length);
+  if (ta.classList && ta.classList.contains("rich-editor")) richPlaceCaretEnd(ta);
+  else ta.setSelectionRange(ta.value.length, ta.value.length);
 }
 function addSection() {
   appendToBody("\n## New section\n\nWrite this part here...\n");
@@ -1826,6 +1827,289 @@ function insertReferenceLink() {
   status.textContent = "[+] Reference link added — it shows in the References list in the detail view.";
   status.classList.remove("error");
   logActivity("[+] reference link added to editor");
+}
+
+
+/* ---------------- rich editor (Word-like, no visible HTML) ----------------
+   The body boxes are contenteditable: select text, hit Bold / Highlight /
+   Colour, and it changes right there — no <mark> tags to look at. Storage
+   is unchanged: the .value getter serialises the box back to the same
+   Markdown-ish text the vault has always saved (**bold**, <mark …>,
+   # headings, - bullets, ![img](url)), and the setter renders saved text
+   back into formatted HTML for editing. So Publish, drafts, versioning,
+   sections, images and reference links all work exactly as before. */
+function markupToEditorHtml(text) {
+  const lines = String(text || "").split("\n");
+  let html = "", listType = null;
+  const closeList = () => { if (listType) { html += "</" + listType + ">"; listType = null; } };
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) { closeList(); continue; }
+    if (line.startsWith("## ")) { closeList(); html += "<h2>" + renderInline(line.slice(3).trim()) + "</h2>"; }
+    else if (line.startsWith("# ")) { closeList(); html += "<h3>" + renderInline(line.slice(2).trim()) + "</h3>"; }
+    else if (line.startsWith("- ") || line.startsWith("* ")) {
+      if (listType !== "ul") { closeList(); html += "<ul>"; listType = "ul"; }
+      html += "<li>" + renderInline(line.slice(2)) + "</li>";
+    } else if (/^\d+\.\s+/.test(line)) {
+      if (listType !== "ol") { closeList(); html += "<ol>"; listType = "ol"; }
+      html += "<li>" + renderInline(line.replace(/^\d+\.\s+/, "")) + "</li>";
+    } else { closeList(); html += "<p>" + renderInline(line) + "</p>"; }
+  }
+  closeList();
+  return html;
+}
+function stylePropValue(node, prop) {
+  const style = (node.getAttribute && node.getAttribute("style")) || "";
+  const m = style.match(new RegExp(prop + "\\s*:\\s*([^;]+)"));
+  return m ? m[1].trim() : "";
+}
+function inlineToMarkup(node) {
+  if (!node) return "";
+  if (node.nodeType === 3) return String(node.nodeValue || "").replace(/\u00a0/g, " ");
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName;
+  if (tag === "BR") return "\n";
+  if (tag === "IMG") return "![" + (node.getAttribute("alt") || "image") + "](" + (node.getAttribute("src") || "") + ")";
+  let inner = "";
+  Array.prototype.forEach.call(node.childNodes || [], c => { inner += inlineToMarkup(c); });
+  if (tag === "STRONG" || tag === "B") return inner.trim() ? "**" + inner + "**" : inner;
+  if (tag === "EM" || tag === "I") return inner.trim() ? "*" + inner + "*" : inner;
+  if (tag === "U") return inner.trim() ? "<u>" + inner + "</u>" : inner;
+  if (tag === "DEL" || tag === "S" || tag === "STRIKE") return inner.trim() ? "~~" + inner + "~~" : inner;
+  if (tag === "CODE") return inner.trim() ? "`" + inner + "`" : inner;
+  if (tag === "A") {
+    const href = node.getAttribute("href") || "";
+    return /^https?:\/\//i.test(href) ? "[" + (inner || href) + "](" + href + ")" : inner;
+  }
+  if (tag === "MARK") {
+    const bg = stylePropValue(node, "background-color") || "#ffee58";
+    inner = inner.replace(/<mark(?: style="[^"]*")?>|<\/mark>/g, "");
+    return inner.trim() ? '<mark style="background-color: ' + bg + '">' + inner + "</mark>" : inner;
+  }
+  if (tag === "SPAN" || tag === "FONT") {
+    let style = node.getAttribute("style") || "";
+    const colorAttr = node.getAttribute("color");
+    if (!style && colorAttr) style = "color: " + colorAttr;
+    style = sanitizeFmtStyle(style);
+    if (!style || !inner.trim()) return inner;
+    const bgOnly = style.match(/^background-color:\s*([^;]+)$/);
+    if (bgOnly) {
+      inner = inner.replace(/<mark(?: style="[^"]*")?>|<\/mark>/g, "");
+      return '<mark style="background-color: ' + bgOnly[1].trim() + '">' + inner + "</mark>";
+    }
+    return '<span style="' + style + '">' + inner + "</span>";
+  }
+  return inner;
+}
+function editorLines(node, lines) {
+  Array.prototype.forEach.call(node.childNodes || [], child => {
+    if (child.nodeType === 3) {
+      String(child.nodeValue || "").split("\n").forEach(l => { if (l.trim()) lines.push(l); });
+      return;
+    }
+    if (child.nodeType !== 1) return;
+    const tag = child.tagName;
+    if (tag === "BR") { lines.push(""); return; }
+    if (tag === "UL" || tag === "OL") {
+      let n = 0;
+      Array.prototype.forEach.call(child.childNodes || [], li => {
+        if (li.tagName !== "LI") return;
+        n++;
+        lines.push((tag === "UL" ? "- " : n + ". ") + inlineToMarkup(li).trim());
+      });
+      return;
+    }
+    if (/^H[1-6]$/.test(tag)) { lines.push((tag === "H2" ? "## " : "# ") + inlineToMarkup(child).trim()); return; }
+    if (tag === "IMG") { lines.push(inlineToMarkup(child)); return; }
+    const hasBlock = child.querySelector && child.querySelector("p,div,ul,ol,h1,h2,h3,h4,h5,h6,figure,details,blockquote");
+    if (hasBlock) { editorLines(child, lines); return; }
+    inlineToMarkup(child).split("\n").forEach(l => lines.push(l));
+  });
+}
+function editorToMarkup(el) {
+  const lines = [];
+  editorLines(el, lines);
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function richSaveRange(ed) {
+  try {
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount && ed.contains(sel.getRangeAt(0).commonAncestorContainer)) {
+      ed._savedRange = sel.getRangeAt(0).cloneRange();
+    }
+  } catch (e) {}
+}
+function richRange(ed) {
+  ed.focus();
+  const sel = window.getSelection();
+  if (sel && sel.rangeCount && ed.contains(sel.getRangeAt(0).commonAncestorContainer)) return sel.getRangeAt(0);
+  if (ed._savedRange) {
+    sel.removeAllRanges(); sel.addRange(ed._savedRange.cloneRange());
+    return sel.getRangeAt(0);
+  }
+  return null;
+}
+function richSelectNodeContents(node) {
+  try {
+    const sel = window.getSelection(), r = document.createRange();
+    r.selectNodeContents(node);
+    sel.removeAllRanges(); sel.addRange(r);
+  } catch (e) {}
+}
+function richAncestor(ed, range, tags) {
+  let n = range ? range.commonAncestorContainer : null;
+  if (n && n.nodeType === 3) n = n.parentNode;
+  while (n && n !== ed) {
+    if (n.tagName && tags.indexOf(n.tagName) >= 0) return n;
+    n = n.parentNode;
+  }
+  return null;
+}
+function richUnwrap(node) {
+  if (!node || !node.parentNode) return;
+  const parent = node.parentNode;
+  while (node.firstChild) parent.insertBefore(node.firstChild, node);
+  parent.removeChild(node);
+}
+/* With just a caret (no selection), colour the word the caret is in —
+   the way a quick Word highlight feels. */
+function richExpandToWord(range) {
+  const node = range.startContainer;
+  if (!node || node.nodeType !== 3) return range;
+  const text = node.nodeValue || "";
+  let a = range.startOffset, b = range.startOffset;
+  while (a > 0 && !/\s/.test(text[a - 1])) a--;
+  while (b < text.length && !/\s/.test(text[b])) b++;
+  if (a === b) return range;
+  const r = document.createRange();
+  r.setStart(node, a); r.setEnd(node, b);
+  return r;
+}
+function richWrap(ed, tag, prop, value) {
+  let range = richRange(ed);
+  if (!range) return false;
+  if (range.collapsed) range = richExpandToWord(range);
+  if (range.collapsed) return false;
+  const existing = richAncestor(ed, range, [tag.toUpperCase()]);
+  if (existing) {
+    existing.style.setProperty(prop, value);
+    richSelectNodeContents(existing);
+    richSaveRange(ed);
+    return true;
+  }
+  const frag = range.extractContents();
+  if (frag.querySelectorAll) {
+    Array.prototype.forEach.call(frag.querySelectorAll(tag), n => richUnwrap(n));
+  }
+  const el = document.createElement(tag);
+  el.style.setProperty(prop, value);
+  el.appendChild(frag);
+  range.insertNode(el);
+  richSelectNodeContents(el);
+  richSaveRange(ed);
+  return true;
+}
+function richClearStyle(ed, tags, prop) {
+  const range = richRange(ed);
+  if (!range) return;
+  const anc = richAncestor(ed, range, tags);
+  if (anc) {
+    if (prop) anc.style.removeProperty(prop);
+    if (!prop || !anc.getAttribute("style")) richUnwrap(anc);
+  }
+  if (ed.querySelectorAll && !range.collapsed) {
+    Array.prototype.forEach.call(ed.querySelectorAll(tags.join(",").toLowerCase()), n => {
+      try {
+        if (range.intersectsNode(n)) {
+          if (prop) n.style.removeProperty(prop);
+          if (!prop || !n.getAttribute("style")) richUnwrap(n);
+        }
+      } catch (e) {}
+    });
+  }
+  richSaveRange(ed);
+}
+function applyFmtRich(ed, action) {
+  richRange(ed);
+  const cmd = { bold: "bold", italic: "italic", underline: "underline", strike: "strikeThrough",
+    bullet: "insertUnorderedList", numbered: "insertOrderedList" }[action];
+  if (cmd) { document.execCommand(cmd, false, null); }
+  else if (action === "heading") {
+    const range = richRange(ed);
+    const block = range ? richAncestor(ed, range, ["H1", "H2", "H3", "H4", "H5", "H6"]) : null;
+    document.execCommand("formatBlock", false, block ? "p" : "h3");
+  } else if (action === "link") {
+    const range = richRange(ed);
+    const url = window.prompt("Link URL (https://…)", "https://");
+    if (!url || !/^https?:\/\//i.test(url.trim())) return;
+    if (range && range.collapsed) {
+      document.execCommand("insertHTML", false, '<a href="' + esc(url.trim()) + '">' + esc(url.trim()) + "</a>");
+    } else {
+      document.execCommand("createLink", false, url.trim());
+    }
+  } else if (action === "clear") {
+    document.execCommand("removeFormat", false, null);
+    document.execCommand("unlink", false, null);
+    richClearStyle(ed, ["MARK"], null);
+  }
+  richSaveRange(ed);
+  richSyncPlaceholder(ed);
+}
+function applyFmtSelectRich(ed, kind, value) {
+  const prop = kind === "size" ? "font-size" : "font-family";
+  if (!value) { richClearStyle(ed, ["SPAN"], prop); return; }
+  richWrap(ed, "span", prop, value);
+}
+function applyFmtSwatchRich(ed, group, color) {
+  if (group === "highlight") {
+    if (!color) { richClearStyle(ed, ["MARK"], null); return; }
+    richWrap(ed, "mark", "background-color", color);
+  } else if (group === "color") {
+    if (!color) { richClearStyle(ed, ["SPAN", "FONT"], "color"); return; }
+    richWrap(ed, "span", "color", color);
+  }
+  richSyncPlaceholder(ed);
+}
+function richSyncPlaceholder(ed) {
+  const empty = !(ed.textContent || "").trim() && !(ed.querySelector && ed.querySelector("img"));
+  ed.classList.toggle("is-empty", empty);
+}
+function richPlaceCaretEnd(ed) {
+  ed.focus();
+  try {
+    const sel = window.getSelection(), r = document.createRange();
+    r.selectNodeContents(ed); r.collapse(false);
+    sel.removeAllRanges(); sel.addRange(r);
+    ed._savedRange = r.cloneRange();
+  } catch (e) {}
+}
+function initRichEditors() {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  document.querySelectorAll(".rich-editor").forEach(ed => {
+    if (ed._richInit) return;
+    ed._richInit = true;
+    Object.defineProperty(ed, "value", {
+      configurable: true,
+      get() { return editorToMarkup(ed); },
+      set(v) { ed.innerHTML = markupToEditorHtml(v || ""); richSyncPlaceholder(ed); }
+    });
+    richSyncPlaceholder(ed);
+    ed.addEventListener("input", () => { richSyncPlaceholder(ed); richSaveRange(ed); });
+    ["keyup", "mouseup", "focus"].forEach(ev => ed.addEventListener(ev, () => richSaveRange(ed)));
+    ed.addEventListener("paste", e => {
+      e.preventDefault();
+      const text = (e.clipboardData || window.clipboardData).getData("text/plain");
+      document.execCommand("insertText", false, text);
+    });
+    ed.addEventListener("keydown", e => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const k = (e.key || "").toLowerCase();
+      if (k === "b" || k === "i" || k === "u") {
+        e.preventDefault();
+        applyFmtRich(ed, k === "b" ? "bold" : k === "i" ? "italic" : "underline");
+      }
+    });
+  });
 }
 
 /* ---------------- formatting toolbar (Word-like, for the textareas) -------
@@ -2010,6 +2294,21 @@ function applyFmtSwatch(ta, group, color) {
    tags around the selection). */
 function fmtUpdateState(ta, toolbar) {
   if (!toolbar || !toolbar.querySelector) return;
+  if (ta.classList && ta.classList.contains("rich-editor")) {
+    const setP = (action, on) => {
+      const b = toolbar.querySelector('[data-fmt="' + action + '"]');
+      if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    };
+    try {
+      setP("bold", document.queryCommandState("bold"));
+      setP("italic", document.queryCommandState("italic"));
+      setP("underline", document.queryCommandState("underline"));
+      setP("strike", document.queryCommandState("strikeThrough"));
+      setP("bullet", document.queryCommandState("insertUnorderedList"));
+      setP("numbered", document.queryCommandState("insertOrderedList"));
+    } catch (e) {}
+    return;
+  }
   const v = ta.value, s = fmtGetSel(ta);
   const wrapped = (open, close) => s.start !== s.end && v.slice(s.start - open.length, s.start) === open && v.slice(s.end, s.end + close.length) === close;
   const setPressed = (action, on) => {
@@ -2066,21 +2365,27 @@ function initFmtToolbars() {
       if (e.target && e.target.closest && e.target.closest("button")) e.preventDefault();
     });
     toolbar.addEventListener("click", e => {
+      const rich = ta.classList && ta.classList.contains("rich-editor");
       const btn = e.target && e.target.closest ? e.target.closest("[data-fmt]") : null;
-      if (btn) { fmtRestoreSel(ta); applyFmt(ta, btn.getAttribute("data-fmt")); fmtUpdateState(ta, toolbar); return; }
+      if (btn) {
+        if (rich) applyFmtRich(ta, btn.getAttribute("data-fmt"));
+        else { fmtRestoreSel(ta); applyFmt(ta, btn.getAttribute("data-fmt")); }
+        fmtUpdateState(ta, toolbar); return;
+      }
       const sw = e.target && e.target.closest ? e.target.closest("[data-fmt-color]") : null;
       if (sw) {
         const groupEl = sw.closest("[data-fmt-swatches]");
-        fmtRestoreSel(ta);
-        applyFmtSwatch(ta, groupEl ? groupEl.getAttribute("data-fmt-swatches") : "", sw.getAttribute("data-fmt-color") || "");
+        const group = groupEl ? groupEl.getAttribute("data-fmt-swatches") : "";
+        if (rich) applyFmtSwatchRich(ta, group, sw.getAttribute("data-fmt-color") || "");
+        else { fmtRestoreSel(ta); applyFmtSwatch(ta, group, sw.getAttribute("data-fmt-color") || ""); }
         fmtUpdateState(ta, toolbar);
       }
     });
     toolbar.addEventListener("change", e => {
       const sel = e.target && e.target.closest ? e.target.closest("[data-fmt-select]") : null;
       if (!sel) return;
-      fmtRestoreSel(ta);
-      applyFmtSelect(ta, sel.getAttribute("data-fmt-select"), sel.value);
+      if (ta.classList && ta.classList.contains("rich-editor")) applyFmtSelectRich(ta, sel.getAttribute("data-fmt-select"), sel.value);
+      else { fmtRestoreSel(ta); applyFmtSelect(ta, sel.getAttribute("data-fmt-select"), sel.value); }
       fmtUpdateState(ta, toolbar);
     });
   });
@@ -3185,6 +3490,7 @@ async function initLock() {
 
 /* ---------------- init ---------------- */
 document.addEventListener("DOMContentLoaded", () => {
+  initRichEditors();
   initTheme();
   initLock(); // gates startApp() until the vault is unlocked
 });
@@ -3205,6 +3511,7 @@ function on(id, event, fn) {
 function startApp() {
   if (appStarted) return;
   appStarted = true;
+  initRichEditors();
   initTopics(); // loads the topic tree first — tabs, tiles and selects render from it
   buildCategoryUI();
   renderDrafts();
